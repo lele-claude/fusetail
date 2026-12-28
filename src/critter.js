@@ -20,6 +20,8 @@ export function stretch(arm, a, b) { arm.position.lerpVectors(a, b, .5); arm.up.
 const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,240,190,1)'); g.addColorStop(.3, 'rgba(255,150,60,.55)'); g.addColorStop(1, 'rgba(255,90,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 export const makeGlow = () => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
 
+const bubbleTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#fff4e0'; x.beginPath(); x.roundRect(8, 14, 112, 76, 34); x.fill(); x.beginPath(); x.moveTo(44, 84); x.lineTo(40, 118); x.lineTo(76, 86); x.fill(); x.fillStyle = '#3a1c4a'; for (const i of [38, 64, 90]) { x.beginPath(); x.arc(i, 52, 9, 0, 7); x.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+
 export class Critter {
   constructor(scene, name, hex, at) {
     this.name = name; this.at = at; this.pos = nodes[at].p.clone(); this.from = this.pos.clone(); this.to = this.pos.clone();
@@ -37,10 +39,11 @@ export class Critter {
     this.bulb = new THREE.Mesh(new THREE.SphereGeometry(.085, 12, 8), new THREE.MeshBasicMaterial({ color: 0x7fd8d0 })); this.bulb.position.set(0, .72, .4); this.body.add(this.bulb);
     this.glow = makeGlow(); this.glow.scale.setScalar(1.5); this.glow.position.copy(this.bulb.position); this.glow.visible = false; this.body.add(this.glow);
     this.hands = [-1, 1].map(s => { const h = makeHand(hex, s), a = makeArm(hex); this.root.add(h, a); return { s, h, a, p: V(s * .5, -.45, -.2), sh: V(s * .28, .05, -.03) }; });
-    scene.add(this.root);
+    this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex, fog: false })); this.bubble.scale.setScalar(.34); this.bubble.position.set(0, 1.05, 0); this.bubble.visible = false; this.root.add(this.bubble);
+    this.hopId = 0; scene.add(this.root);
   }
   setLit(on) { this.glow.visible = on; this.bulb.material.color.setHex(on ? 0xfff0b0 : 0x7fd8d0); this.bulb.scale.setScalar(on ? 1.5 : 1); }
-  hop(to, node, speed) { this.from.copy(this.pos); this.to.copy(to); this.t = 0; this.next = node; this.lunge = node < 0; this.dur = Math.max(.32, this.from.distanceTo(to) / speed); }
+  hop(to, node, speed) { this.hopId++; this.from.copy(this.pos); this.to.copy(to); this.t = 0; this.next = node; this.lunge = node < 0; this.dur = Math.max(.32, this.from.distanceTo(to) / speed); }
   /** goal: {chase:Vector3} | {flee:Vector3} | {} */
   think(goal) {
     if (this.lunge) { // after a pounce, drop to the closest perch
@@ -57,6 +60,19 @@ export class Critter {
     } else best = n.out[rnd() * n.out.length | 0];
     this.hop(nodes[best].p, best, goal.chase ? 6.2 : goal.flee ? 5.6 : 4.2);
   }
+  /** A friend's body: pose is head x y z, head turn (4), then x y z and turn for each hand. */
+  follow(dt, a, snap) {
+    const k = snap ? 1 : 1 - Math.exp(-14 * dt); this.age += dt; this.t = 1;
+    q.set(a[0], a[1] - .28, a[2]); if (this.pos.distanceTo(q) > 4) this.pos.copy(q); else this.pos.lerp(q, k);
+    rot.set(a[3], a[4], a[5], a[6]); eul.setFromQuaternion(rot, 'YXZ'); let d = (eul.y - this.yaw) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; this.yaw += d * k;
+    this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; this.body.rotation.x = eul.x * .5; this.body.scale.set(1, 1, 1);
+    inv.setFromAxisAngle(t.set(0, 1, 0), -this.yaw);
+    this.hands.forEach((h, i) => { const o = 7 + i * 7; t.set(a[o], a[o + 1], a[o + 2]).sub(this.pos).applyQuaternion(inv).clampLength(0, 1.6); h.p.lerp(t, k); h.h.position.copy(h.p); h.h.quaternion.set(a[o + 3], a[o + 4], a[o + 5], a[o + 6]).premultiply(inv); stretchLocal(h.a, h.sh, h.p); });
+  }
+  /** Back to a computer-controlled creature, starting with a drop to the nearest perch. */
+  free() { this.t = 1; this.lunge = true; this.wait = .3; this.hands.forEach(h => h.h.quaternion.identity()); this.bubble.visible = false; }
+  pack() { const r = v => Math.round(v * 100) / 100; return [this.hopId, ...this.from.toArray().map(r), ...this.to.toArray().map(r), r(this.dur), r(this.t)]; }
+  unpack(a) { if (a[0] === this.netHop) return; this.netHop = a[0]; this.from.set(a[1], a[2], a[3]); this.to.set(a[4], a[5], a[6]); this.dur = Math.max(.1, a[7]); this.t = Math.min(.999, Math.max(0, a[8])); this.next = -1; this.lunge = false; }
   update(dt, goal, frozen, onLand) {
     this.age += dt;
     if (this.t < 1) {
@@ -75,5 +91,5 @@ export class Critter {
     }
   }
 }
-const t = V(), q = V(), Z = V(0, 0, 1);
+const t = V(), q = V(), Z = V(0, 0, 1), rot = new THREE.Quaternion(), inv = new THREE.Quaternion(), eul = new THREE.Euler();
 function stretchLocal(a, s, e) { a.position.lerpVectors(s, e, .5); q.subVectors(e, s); const L = q.length(); a.quaternion.setFromUnitVectors(Z, q.divideScalar(L)); a.scale.set(1, 1, L); }

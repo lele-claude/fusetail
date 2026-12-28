@@ -17,6 +17,7 @@ function dest(at, vol, len) {
 }
 function tone(at, f1, f2, len, vol, type = 'sine', delay = 0) { const o = ac.createOscillator(), T = ac.currentTime + delay; o.type = type; o.frequency.setValueAtTime(f1, T); o.frequency.exponentialRampToValueAtTime(f2, T + len); o.connect(dest(at, vol, len + delay)); o.start(T); o.stop(T + len); }
 function hiss(at, freq, len, vol) { const s = ac.createBufferSource(), f = ac.createBiquadFilter(); s.buffer = noise; f.type = 'lowpass'; f.frequency.value = freq; s.connect(f).connect(dest(at, vol, len)); s.start(0, Math.random() * .5); s.stop(ac.currentTime + len); }
+export const audio = () => ({ ac, out });
 export const sfx = {
   slap: (p, v) => ac && (hiss(p, 700, .09, .25 + v * .5), tone(p, 130, 60, .09, .2 + v * .3)),
   hop: p => ac && tone(p, 260, 520, .12, .16, 'triangle'),

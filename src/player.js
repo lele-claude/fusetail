@@ -10,13 +10,13 @@ export class Player {
   constructor(rig) {
     this.rig = rig; this.vel = V(); this.head = V(); this.headLocal = V().set(0, 1.5, 0); this.hist = []; this.held = false;
     this.hands = [0, 1].map(() => ({ local: V(), target: V(), pos: V(), push: V(), on: false, live: false, speed: 0 }));
-    this.onTouch = () => {}; this.placed = false;
+    this.onTouch = () => {}; this.placed = false; this.side = 0;
   }
   world(l, out) { return out.copy(l).applyAxisAngle(UP, this.rig.rotation.y).add(this.rig.position); }
   /** Put the head at the start point, whatever the player's real height or place in the room. */
   spawn() {
     this.rig.position.set(0, 0, 0); this.world(this.headLocal, this.head);
-    this.rig.position.copy(SPAWN).sub(this.head); this.vel.set(0, 0, 0); this.letGo(); this.placed = true;
+    this.rig.position.copy(SPAWN).sub(this.head); this.rig.position.x += this.side; this.vel.set(0, 0, 0); this.letGo(); this.placed = true;
   }
   letGo() { this.held = false; this.hist.length = 0; for (const h of this.hands) { h.on = false; this.aim(h); h.pos.copy(h.target); } this.world(this.headLocal, this.head); }
   aim(h) { this.world(h.local, h.target); this.world(this.headLocal, t1); t2.subVectors(h.target, t1).clampLength(0, REACH); h.target.addVectors(t1, t2); }
