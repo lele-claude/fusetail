@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildPlace, Z, zoneAt, nearest, rnd, BELL, MASK, DEN, CHIMES, DRUM, BOOTH, MAPS, MAPPAD, DRESS, SHOP, TAG, HUB, MON } from './world.js';
-import { Player } from './player.js';
+import { Player, BOOST, TOP_SPEED } from './player.js';
 import { Critter, makeHand, makeArm, makeGlow, stretch, dress, skin } from './critter.js';
 import { TagGame, MonsterGame, blank, isOut, PEOPLE, TOTAL, TAG_ROUNDS, MON_ROUNDS } from './games.js';
 import { PALETTE, NAME_MAX, goodName, goodColour, load, save, loadPurse, savePurse } from './profile.js';
@@ -56,7 +56,7 @@ async function boot() {
   const face = (s, z, x, y, d, yaw, off = .075) => { s.m.position.set(Z[z].ox + x + Math.sin(yaw) * off, y, d + Math.cos(yaw) * off); s.m.rotation.y = yaw; (z === MON ? stage : Z[z].group).add(s.m); return s; };
   const notice = (s, title, lines, bg = '#ffe8c8', ink = '#3a1c4a') => { const { x, c, tex } = s; x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height); x.fillStyle = ink; x.font = `900 76px ${F}`; x.fillText(title, 50, 100, 930); x.font = `700 42px ${F}`; lines.forEach((l, i) => x.fillText(l, 50, 185 + i * 76, 930)); tex.needsUpdate = true; };
   const wide = () => sign(2.4, 1.5, 1024);
-  notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down and back to leap.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Win a round: 100 coins for the cosmetic wall.', 'Stick: turn.  A or X: comfort tunnel.', 'Doorways: games. Pink booth: private rooms.']);
+  notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down hard to jump, back to run.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Win a round: 100 coins for the cosmetic wall.', 'Stick: turn.  A or X: comfort tunnel.', 'Doorways: games. Pink booth: private rooms.']);
   notice(face(wide(), HUB, 3.6, 1.3, 7.6, -.6), 'Talking and staying safe', ['B or Y: turn your mic on or off.', 'Point at a player and pull the trigger', 'to mute them. Again to unmute.', 'Press the stick in to mute everyone.', 'Purple booth: your name and colour.', 'Never share real names, ages or places.'], '#2a1c4d', '#fff4e0');
   notice(face(wide(), TAG, -2.6, 1.3, 14.9, .5), 'Fuse Tag', ['Ring the bell to start.', 'One tail is a burning fuse.', 'Is it yours? Slap someone to pass it on.', 'Holding it when it burns out: no point.', 'Everyone else gets 1 point.', 'Most points after 5 rounds wins.']);
   notice(face(wide(), MON, -2.6, 1.3, 14.9, .5), 'Be the Monster', ['Touch the mask to be the monster,', 'or ring the bell to hide from one.', 'Monster: slap everyone. 1 point each.', 'Others: hold a hand to a lantern to light it.', 'Light all 5, or last 90 seconds: 2 points.', 'Choose the map on the board to the left.'], '#1c2c4c', '#d8fff0');
@@ -106,7 +106,7 @@ async function boot() {
   function looks() {
     for (const i of everyone) { const z = whereIs(i); crit[i].setLit(z === TAG && T.h === i); crit[i].setLook(z !== MON ? 0 : M.h === i ? 1 : isOut(M, i) ? 2 : 0); }
     const k = zone !== MON ? 0 : M.h === me ? 1 : isOut(M, me) ? 2 : 0; if (k !== myLook) { myLook = k; for (const a of arms) dress(a.h, a.a, k); }
-    player.boost = k === 1 ? 1.5 : 1.35; player.top = k === 1 ? 8.5 : 7.5; for (const a of arms) a.g.visible = zone === TAG && T.h === me;
+    player.boost = BOOST * (k === 1 ? 1.1 : 1); player.top = TOP_SPEED * (k === 1 ? 1.12 : 1); for (const a of arms) a.g.visible = zone === TAG && T.h === me;
     if (zone !== MON || M.mode !== 'count' || M.h !== me) player.locked = false;
   }
   function useMap() { // the chosen map changed: move the creatures, the props and anyone who is here
@@ -365,9 +365,9 @@ async function boot() {
     }
   }
 
-  let last = 0, tickF = 0; const heat = V();
+  const rate = { n: 0, t: 0 }; let last = 0, tickF = 0; const heat = V();
   function tick(time, frame) {
-    const dt = Math.min(.034, Math.max(.001, (time - last) / 1000)); last = time;
+    const gap = (time - last) / 1000, dt = Math.min(.1, Math.max(.001, gap)); last = time; if (inVR() && gap > 0 && gap < .5) { rate.n++; rate.t += gap; }
     const vr = inVR(), s = renderer.xr.getSession(); if (vr && s.visibilityState === 'hidden') return;
     if (vr && frame) play(dt, frame);
     else { if (zone !== HUB) show(HUB); const a = Math.sin(time * .00008) * .4 + .2; rig.position.set(0, 0, 0); rig.rotation.y = 0; camera.position.set(200 + Math.sin(a) * 14, 3.4, Math.cos(a) * 14); camera.lookAt(200, 3, -3); }
@@ -402,6 +402,7 @@ async function boot() {
     note.textContent = vrOK ? 'Enter VR takes you to the public hub, where you may meet strangers. Your mic starts off. Players connect directly, so others could find out your IP address. You need both controllers and clear space.' : !isSecureContext ? 'VR only starts from a secure https:// address.' : 'This game is VR only. Open this page in your headset’s browser to play.';
   };
   xr?.addEventListener?.('devicechange', check); check();
+  const quality = () => { let q = NaN; try { q = parseFloat(localStorage.getItem('fusetail-sharp')); } catch {} return q >= .6 && q <= 1 ? q : /Quest 2/.test(navigator.userAgent) ? .85 : 1; };
   async function enter(alone) {
     startSound(); const btns = [$('enter'), $('solo')]; btns.forEach(b => b.disabled = true); const pub = !alone && !net.role; wants = pub ? 'public' : net.role ? 'private' : 'alone';
     if (pub) { await net.openMic(); net.setMuted(true); }
@@ -409,7 +410,11 @@ async function boot() {
       const s = await xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); let napping = 0; leaving = false;
       s.addEventListener('visibilitychange', () => { clearTimeout(napping); if (wants !== 'public') return; if (s.visibilityState === 'hidden') napping = setTimeout(() => { if (net.role === 'host' && net.isPublic) { net.leave(); takePlace(0); roster([]); } }, 8000); else if (!net.role) publicHub(); }); // a host who takes the headset off hands the hub on
       s.addEventListener('end', () => { leaving = true; clearTimeout(napping); arms.forEach(a => { a.h.visible = a.a.visible = false; }); tunnel.visible = false; player.locked = false; net.search = null; if (!net.role || net.isPublic) { net.leave(); net.closeMic(); takePlace(0); roster([]); } camera.fov = 60; setTimeout(size, 50); });
-      player.placed = false; await renderer.xr.setSession(s); renderer.xr.setFoveation(1); if (pub) publicHub();
+      player.placed = false; rate.n = rate.t = 0; const sharp = quality(); renderer.xr.setFramebufferScaleFactor(sharp); await renderer.xr.setSession(s); renderer.xr.setFoveation(1);
+      s.addEventListener('end', () => { // if it ran slowly, draw fewer pixels next time; the page says so
+        if (rate.t < 20) return; const fps = Math.round(rate.n / rate.t), next = fps < 62 ? Math.max(.6, sharp - .15) : sharp; try { localStorage.setItem('fusetail-sharp', next); } catch {}
+        note.textContent = `That ran at ${fps} frames a second.${next < sharp ? ' Next time the picture will be a little softer so it runs faster.' : ''} Press Enter VR to play again.`;
+      }); if (pub) publicHub();
     } catch (e) { if (pub) net.closeMic(); note.textContent = e.name === 'SecurityError' || e.name === 'NotAllowedError' ? 'Ready. Press Enter VR once more.' : `VR did not start: ${e.message}`; }
     btns.forEach(b => b.disabled = false);
   }
