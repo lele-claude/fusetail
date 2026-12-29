@@ -1,6 +1,6 @@
 // Arm movement: a hand that meets a surface sticks there, and the body is moved instead.
 import * as THREE from 'three';
-import { sdf, normal, SPAWN } from './world.js';
+import { sdf, normal } from './world.js';
 
 const GRAVITY = 9, HAND_R = .06, REACH = 1.2, BOOST = 1.35, TOP_SPEED = 7.5, WALL_GRIP = 1.6;
 const V = () => new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -10,13 +10,13 @@ export class Player {
   constructor(rig) {
     this.rig = rig; this.vel = V(); this.head = V(); this.headLocal = V().set(0, 1.5, 0); this.hist = []; this.held = false;
     this.hands = [0, 1].map(() => ({ local: V(), target: V(), pos: V(), push: V(), on: false, live: false, speed: 0 }));
-    this.onTouch = () => {}; this.placed = false; this.side = 0;
+    this.onTouch = () => {}; this.placed = false; this.home = V(); this.boost = BOOST; this.top = TOP_SPEED; this.locked = false;
   }
   world(l, out) { return out.copy(l).applyAxisAngle(UP, this.rig.rotation.y).add(this.rig.position); }
   /** Put the head at the start point, whatever the player's real height or place in the room. */
   spawn() {
     this.rig.position.set(0, 0, 0); this.world(this.headLocal, this.head);
-    this.rig.position.copy(SPAWN).sub(this.head); this.rig.position.x += this.side; this.vel.set(0, 0, 0); this.letGo(); this.placed = true;
+    this.rig.position.copy(this.home).sub(this.head); this.vel.set(0, 0, 0); this.letGo(); this.placed = true;
   }
   letGo() { this.held = false; this.hist.length = 0; for (const h of this.hands) { h.on = false; this.aim(h); h.pos.copy(h.target); } this.world(this.headLocal, this.head); }
   aim(h) { this.world(h.local, h.target); this.world(this.headLocal, t1); t2.subVectors(h.target, t1).clampLength(0, REACH); h.target.addVectors(t1, t2); }
@@ -60,6 +60,7 @@ export class Player {
   }
   settle(p) { for (let k = 0; k < 3; k++) { const d = sdf(p.x, p.y, p.z); if (Math.abs(d - HAND_R) < .001) break; normal(p.x, p.y, p.z, t1); p.addScaledVector(t1, HAND_R - d); } }
   update(dt) {
+    if (this.locked) { this.vel.set(0, 0, 0); for (const h of this.hands) { h.on = false; this.aim(h); h.pos.copy(h.target); } this.held = false; this.world(this.headLocal, this.head); return; }
     prev.copy(this.rig.position);
     this.vel.y -= GRAVITY * dt; total.copy(this.vel).multiplyScalar(dt);
     let count = 0;
@@ -73,7 +74,7 @@ export class Player {
       this.vel.set(0, 0, 0);
     } else if (this.held) {
       for (const v of this.hist) this.vel.addScaledVector(v, 1 / this.hist.length);
-      this.vel.multiplyScalar(this.vel.length() > .6 ? BOOST : 1).clampLength(0, TOP_SPEED); this.hist.length = 0;
+      this.vel.multiplyScalar(this.vel.length() > .6 ? this.boost : 1).clampLength(0, this.top); this.hist.length = 0;
     }
     this.held = count > 0;
     for (const h of this.hands) if (!h.on) { this.aim(h); if (sdf(h.target.x, h.target.y, h.target.z) > HAND_R) h.pos.copy(h.target); }

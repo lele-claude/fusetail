@@ -1,50 +1,74 @@
 import * as THREE from 'three';
-import { buildWorld, buildNodes, nodes, rnd, BELL, SPAWN } from './world.js';
+import { buildPlace, Z, zoneAt, nearest, rnd, BELLS, MASK, DEN, LANTERNS, CHIMES, DRUM, TAG, HUB, MON } from './world.js';
 import { Player } from './player.js';
-import { Critter, makeHand, makeArm, makeGlow, stretch } from './critter.js';
+import { Critter, makeHand, makeArm, makeGlow, stretch, dress } from './critter.js';
+import { TagGame, MonsterGame, blank, isOut, PEOPLE, TOTAL, TAG_ROUNDS, MON_ROUNDS } from './games.js';
 import { Net, cleanCode } from './net.js';
 import { startSound, listen, sfx } from './sound.js';
 
-const FUSE = 40, ROUNDS = 5, NAMES = ['Sunny', 'Pip', 'Bramble', 'Tuck', 'Nimbus', 'Fig'], COLS = [0xffc64a, 0x3fc4b4, 0xf2477c, 0x8f6af0, 0xf4f0ff, 0xff7a3d];
-const V = () => new THREE.Vector3(), $ = i => document.getElementById(i);
+const NAMES = ['Sunny', 'Pip', 'Bramble', 'Tuck', 'Nimbus', 'Fig', 'Moss', 'Dot', 'Waffle', 'Button', 'Clover', 'Pickle', 'Socks', 'Noodle', 'Turnip', 'Biscuit', 'Pebble', 'Marble', 'Crumb', 'Tater', 'Wisp'];
+const COLS = [0xffc64a, 0x3fc4b4, 0xf2477c, 0x8f6af0, 0xf4f0ff, 0xff7a3d, 0x7cc25a, 0x4a90f0, 0xc98a5a, 0xe0a0c0, 0x5aa07a, 0xb0c040, 0x9a9ab0, 0xc98a5a, 0xe0a0c0, 0x5aa07a, 0xb0c040, 0x9a9ab0, 0xb08ad0, 0xd0b070, 0x80b8c0];
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), $ = i => document.getElementById(i), F = '"Trebuchet MS",system-ui,sans-serif';
+const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .05, 200), rig = new THREE.Group();
-rig.add(camera); scene.add(rig);
+rig.add(camera); scene.add(rig); scene.fog = new THREE.Fog(0, 14, 95);
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 2), sunLight = new THREE.DirectionalLight(0xffffff, 2); scene.add(hemi, sunLight, sunLight.target);
 const size = () => { if (renderer.xr.isPresenting) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', size);
 
-function boot() {
-  buildWorld(scene); buildNodes();
-  const player = new Player(rig), start = [...nodes.keys()].filter(i => nodes[i].p.distanceTo(SPAWN) > 7 && nodes[i].out.length > 3);
-  const crit = NAMES.map((n, i) => new Critter(scene, n, COLS[i], start[rnd() * start.length | 0]));
-  // Six places. `me` is ours; friends[i] is set where a friend plays; the rest are computer-controlled.
-  let me = 0; const friends = Array(6).fill(null), others = [0, 1, 2, 3, 4, 5];
-  const isBot = i => i !== me && !friends[i], inVR = () => renderer.xr.isPresenting;
-  const playing = i => i === me ? inVR() : friends[i] ? friends[i].vr : true;
-  const name = i => i === me ? 'You' : NAMES[i];
+async function boot() {
+  for (const [k, what] of [[HUB, 'Raking the hub’s sand…'], [TAG, 'Growing the mushrooms…'], [MON, 'Waking the monster…']]) { $('note').textContent = what; await wait(30); buildPlace(k, scene); }
+  const player = new Player(rig), home = i => i < 8 ? HUB : i < 13 ? TAG : i < 18 ? MON : HUB;
+  const crit = NAMES.map((_, i) => { const n = Z[home(i)].nodes, ok = [...n.keys()].filter(k => n[k].p.distanceTo(Z[home(i)].spawn) > 6 && n[k].out.length > 3); return new Critter(scene, COLS[i], n, ok[rnd() * ok.length | 0]); });
 
-  // ---- player's own arms ----
+  // ---- who is where ----
+  let me = 0, zone = HUB; const friends = Array(PEOPLE).fill(null), everyone = NAMES.map((_, i) => i), people = everyone.slice(0, PEOPLE);
+  const inVR = () => renderer.xr.isPresenting, posOf = i => i === me ? player.head : crit[i].pos;
+  const present = i => i === me ? inVR() : !!friends[i]?.vr, whereIs = i => i === me ? zone : zoneAt(crit[i].pos.x), isBot = i => i >= PEOPLE;
+  const folk = z => people.filter(i => present(i) && whereIs(i) === z);
+  const list = z => { const h = folk(z), b = z === TAG ? 8 : 13; return [...h, ...everyone.slice(b, b + Math.min(5, Math.max(0, 6 - h.length)))]; };
+  const name = i => i === me ? 'You' : NAMES[i];
+  const touch = (i, p, r) => i === me ? player.hands.some(h => h.live && h.pos.distanceTo(p) < r) : !!friends[i]?.pose && [7, 14].some(o => { const a = friends[i].pose; return Math.hypot(a[o] - p.x, a[o + 1] - p.y, a[o + 2] - p.z) < r + .1; });
+  const place = (i, den) => { const n = Z[MON].nodes, at = den ? DEN : Z[MON].spawn.clone().add(V((i % 5 - 2) * 2, 0, -3)); crit[i].put(nearest(n, at)); };
+  const env = z => ({ list: () => list(z), isBot, pos: posOf, touch, place });
+  const games = { [TAG]: new TagGame(env(TAG)), [MON]: new MonsterGame(env(MON)) }, T = games[TAG].g, M = games[MON].g;
+
+  // ---- my arms ----
   const makeArms = () => [-1, 1].map(s => { const h = makeHand(COLS[me], s), a = makeArm(COLS[me]), g = makeGlow(); g.scale.setScalar(.45); g.visible = false; h.add(g); scene.add(h, a); h.visible = a.visible = false; return { s, h, a, g }; });
-  let arms = makeArms();
+  let arms = makeArms(), myLook = 0;
   const shoulder = V(), fwd = V(), quat = new THREE.Quaternion(), yawOnly = new THREE.Euler();
 
-  // ---- signs ----
+  // ---- signs and doors ----
   const sign = (w, h, px) => { const c = document.createElement('canvas'); c.width = px; c.height = px * h / w | 0; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true })); return { m, tex, c, x: c.getContext('2d') }; };
-  const face = (s, x, y, z, yaw) => { s.m.position.set(x + Math.sin(yaw) * .075, y, z + Math.cos(yaw) * .075); s.m.rotation.y = yaw; scene.add(s.m); };
-  const F = '"Trebuchet MS",system-ui,sans-serif';
-  const how = sign(2.4, 1.5, 1024), board = sign(2, 1.5, 860), wrist = sign(.17, .085, 256);
-  face(how, -2.6, 1.3, 14.9, .5); face(board, 4, 1.3, 14.7, -.5);
-  { const { x, c, tex } = how; x.fillStyle = '#ffe8c8'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#3a1c4a'; x.font = `900 78px ${F}`; x.fillText('Move with your arms', 50, 100); x.font = `700 42px ${F}`;
-    ['Push the ground down and back to leap.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Tail on fire? Slap someone, quick!', 'Stick: turn.  A/X: tunnel.  B/Y: mute mic.', 'Ring the bell to start a match.'].forEach((s, i) => x.fillText(s, 50, 185 + i * 76)); tex.needsUpdate = true; }
+  const face = (s, z, x, y, d, yaw, off = .075) => { s.m.position.set(Z[z].ox + x + Math.sin(yaw) * off, y, d + Math.cos(yaw) * off); s.m.rotation.y = yaw; Z[z].group.add(s.m); return s; };
+  const notice = (s, title, lines, bg = '#ffe8c8', ink = '#3a1c4a') => { const { x, c, tex } = s; x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height); x.fillStyle = ink; x.font = `900 76px ${F}`; x.fillText(title, 50, 100, 930); x.font = `700 42px ${F}`; lines.forEach((l, i) => x.fillText(l, 50, 185 + i * 76, 930)); tex.needsUpdate = true; };
+  const wide = () => sign(2.4, 1.5, 1024);
+  notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down and back to leap.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Bounce on the red drum. Slap the chimes.', 'Stick: turn.  A or X: comfort tunnel.', 'Go through a doorway to play a game.']);
+  notice(face(wide(), HUB, 3.6, 1.3, 7.6, -.6), 'Talking and staying safe', ['B or Y: turn your mic on or off.', 'Point at a player and pull the trigger', 'to mute them. Again to unmute.', 'Press the stick in to mute everyone.', 'Never share your real name, age,', 'school, address or passwords.'], '#2a1c4d', '#fff4e0');
+  notice(face(wide(), TAG, -2.6, 1.3, 14.9, .5), 'Fuse Tag', ['Ring the bell to start.', 'One tail is a burning fuse.', 'Is it yours? Slap someone to pass it on.', 'Holding it when it burns out: no point.', 'Everyone else gets 1 point.', 'Most points after 5 rounds wins.']);
+  notice(face(wide(), MON, -2.6, 1.3, 14.9, .5), 'Be the Monster', ['Touch the mask to be the monster,', 'or ring the bell to hide from one.', 'Monster: slap everyone. 1 point each.', 'Others: hold a hand to a lantern to light it.', 'Light all 5, or last 90 seconds.', 'Not caught: 2 points. 4 rounds.'], '#1c2c4c', '#d8fff0');
+  const boards = { [TAG]: face(sign(2, 1.5, 860), TAG, 4, 1.3, 14.7, -.5), [MON]: face(sign(2, 1.5, 860), MON, 4, 1.3, 14.7, -.5) }, wrist = sign(.17, .085, 256);
+  const veils = [];
+  for (const z of Z) for (const d of z.doors) {
+    const s = sign(3.9, .65, 768); s.x.fillStyle = '#fff4e0'; s.x.font = `900 84px ${F}`; s.x.textAlign = 'center'; s.x.fillText(d.label, 384, 92, 750); s.tex.needsUpdate = true;
+    const yaw = d.yaw + (z.k === HUB ? 0 : Math.PI); face(s, z.k, d.x - z.ox, 3.45, d.z, yaw);
+    const veil = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.68, 1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(d.col).lerp(new THREE.Color(0xffffff), .35), transparent: true, opacity: .6, side: THREE.DoubleSide, depthWrite: false })); veil.position.set(d.x, 1.34, d.z); veil.rotation.y = d.yaw; z.group.add(veil); veils.push(veil);
+  }
 
-  const bell = new THREE.Group(); { const m = new THREE.MeshLambertMaterial({ color: 0xffc64a, side: THREE.DoubleSide }); const b = new THREE.Mesh(new THREE.LatheGeometry([[0, .2], [.08, .19], [.12, .1], [.15, -.05], [.22, -.13]].map(p => new THREE.Vector2(...p)), 18), m); bell.add(b); bell.position.copy(BELL); scene.add(bell); }
-  let bellSwing = 0, bellWait = 0;
+  // ---- bells, mask, lanterns, fire ----
+  const bells = BELLS.map((p, z) => { if (!p) return null; const b = new THREE.Mesh(new THREE.LatheGeometry([[0, .2], [.08, .19], [.12, .1], [.15, -.05], [.22, -.13]].map(q => new THREE.Vector2(...q)), 18), new THREE.MeshLambertMaterial({ color: 0xffc64a, side: THREE.DoubleSide })); b.position.copy(p); b.userData.swing = 0; Z[z].group.add(b); return b; });
+  const mask = new THREE.Group(); { const fur = new THREE.MeshLambertMaterial({ color: 0x7a4aa0 }), eye = new THREE.MeshBasicMaterial({ color: 0xd8ff5a }), bone = new THREE.MeshLambertMaterial({ color: 0xe8d2a8 }), add = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); mask.add(o); return o; };
+    add(new THREE.SphereGeometry(.2, 16, 12), fur, 0, 0, 0).scale.set(1, 1.1, .5); for (const [x, y] of [[-.08, .06], [0, .12], [.08, .06]]) add(new THREE.SphereGeometry(.035, 10, 8), eye, x, y, .09); for (let i = -2; i <= 2; i++) add(new THREE.ConeGeometry(.02, .07, 6), bone, i * .045, -.09, .09).rotation.x = Math.PI; for (const s of [-1, 1]) add(new THREE.ConeGeometry(.035, .22, 8), bone, s * .13, .25, 0).rotation.z = -s * .4;
+    mask.position.copy(MASK); Z[MON].group.add(mask); }
+  const lanterns = LANTERNS.map(p => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.2, 1), new THREE.MeshBasicMaterial({ color: 0x3a5c86 })), g = makeGlow(); m.position.copy(p); m.add(g); Z[MON].group.add(m); return { m, g }; });
+  const fire = makeGlow(); fire.position.set(189, .55, 5); Z[HUB].group.add(fire);
 
   // ---- sparks ----
-  const N = 90, sp = new Float32Array(N * 3).fill(-99), sv = Array.from({ length: N }, V), life = new Float32Array(N); let si = 0;
+  const N = 90, sp = new Float32Array(N * 3).fill(-99), sv = Array.from({ length: N }, () => V()), life = new Float32Array(N); let si = 0;
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
   const sparks = new THREE.Points(sg, new THREE.PointsMaterial({ map: makeGlow().material.map, color: 0xffd070, size: .14, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sparks.frustumCulled = false; scene.add(sparks);
   const burst = (p, n, s) => { while (n--) { const i = si++ % N; p.toArray(sp, i * 3); sv[i].set(Math.random() - .5, Math.random() * .8, Math.random() - .5).multiplyScalar(s); life[i] = .4 + Math.random() * .6; } };
@@ -56,128 +80,143 @@ function boot() {
   const tunnel = new THREE.Mesh(vg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false })); tunnel.position.z = -.25; tunnel.renderOrder = 99; tunnel.visible = false; camera.add(tunnel);
   let comfort = true;
 
-  // ---- match rules: worked out by whoever made the room ----
-  const G = { mode: 'free', holder: -1, fuse: 0, round: 0, score: [0, 0, 0, 0, 0, 0], safe: -1, safeT: 0, t: 0, msg: 'Ring the bell', loser: -1 };
-  const posOf = i => i === me ? player.head : crit[i].pos;
-  const sources = [null, null];
-  const buzz = (i, s, ms) => { try { sources[i]?.gamepad?.hapticActuators?.[0]?.pulse(s, ms)?.catch?.(() => {}); } catch {} };
-  const net = new Net({ message, roster, joined, left }), guest = () => net.role === 'guest';
-  function lit(i, from) { // looks and sounds of the fire changing hands
-    G.holder = i; crit.forEach((b, k) => b.setLit(k === i)); arms.forEach(a => a.g.visible = i === me);
-    if (i >= 0) { sfx.tag(posOf(i)); burst(posOf(i), 18, 4); if (i === me || from === me) { buzz(0, .9, 160); buzz(1, .9, 160); } } draw();
+  // ---- moving between places ----
+  function show(z) {
+    zone = z; Z.forEach(q => q.group.visible = q.k === z); const q = Z[z]; scene.fog.color.setHex(q.fog); scene.fog.near = z === MON ? 7 : 14; scene.fog.far = z === MON ? 55 : 95;
+    hemi.color.setHex(q.amb).lerp(new THREE.Color(0xffffff), .3); hemi.groundColor.setHex(q.bounce); hemi.intensity = q.hemi; sunLight.color.setHex(q.sunCol); sunLight.intensity = q.dir; sunLight.position.copy(q.sun).add(sunLight.target.position); draw();
   }
-  function give(i, from) { G.safe = from; G.safeT = 2; lit(i, from); }
-  const pick = () => { const c = others.filter(playing); return c[rnd() * c.length | 0]; };
-  function boom(i) { const p = posOf(i); sfx.fizz(p); burst(p, 60, 7); if (i === me) { buzz(0, 1, 500); buzz(1, 1, 500); } }
-  function round() { G.round++; G.mode = 'count'; G.t = 3; G.fuse = FUSE; const b = others.filter(isBot); give(G.round === 1 && b.length ? b[rnd() * b.length | 0] : pick(), -1); }
-  function startMatch() { G.score.fill(0); G.round = 0; round(); }
-  function fizzle() {
-    G.loser = G.holder; boom(G.holder);
-    G.score.forEach((_, i) => { if (i !== G.holder) G.score[i]++; }); give(-1, -1); G.mode = 'rest'; G.t = 5; draw();
+  function go(z, at) { // always arrive facing into the place
+    player.locked = false; if (inVR()) { player.rig.rotation.y -= yawOnly.y; yawOnly.y = 0; } player.home.copy(at || Z[z].spawn); if (!at) player.home.x += [0, -1.1, 1.1, -2.2, 2.2, -3.3, 3.3, 0][me]; player.spawn(); show(z);
   }
-  function fuseTick(dt) { const b = G.fuse; G.fuse = Math.max(0, b - dt); const every = G.fuse < 5 ? .25 : G.fuse < 12 ? .5 : 1; if (inVR() && Math.floor(b / every) !== Math.floor(G.fuse / every)) sfx.tick(G.fuse < 5); }
-  const slapped = i => player.hands.some(h => h.live && h.pos.distanceTo(posOf(i)) < .52);
-  function guestRules(dt) { // guests report their own slaps; the room maker decides
-    hitWait -= dt; if (G.mode === 'round') { fuseTick(dt); if (G.holder === me && hitWait <= 0) for (const i of others) if (i !== me && playing(i) && slapped(i)) { hitWait = .3; net.cast({ t: 'hit', i }); break; } } else G.t -= dt;
-  }
-  let hitWait = 0;
-  function rules(dt) {
-    G.safeT -= dt;
-    if ((G.mode === 'round' || G.mode === 'count') && !playing(G.holder)) give(pick(), -1);
-    if (G.mode === 'count' && (G.t -= dt) <= 0) { G.mode = 'round'; sfx.bell(posOf(G.holder)); }
-    else if (G.mode === 'round') {
-      fuseTick(dt);
-      if (G.fuse <= 0) return fizzle();
-      const from = G.holder; if (friends[from]) return;
-      for (let i = 0; i < 6; i++) {
-        if (i === from || !playing(i) || (i === G.safe && G.safeT > 0)) continue;
-        let hit;
-        if (from === me) hit = slapped(i);
-        else hit = posOf(from).distanceTo(posOf(i)) < (isBot(i) ? .95 : .85);
-        if (hit && (from === me || G.safeT < 1.2)) { give(i, from); break; }
-      }
-    } else if (G.mode === 'rest' && (G.t -= dt) <= 0) { if (G.round < ROUNDS) round(); else { G.mode = 'free'; sfx.win(); draw(); } }
-  }
-  const status = () => {
-    const h = G.holder; if (G.mode === 'count') return [h !== me ? `${NAMES[h]} is lit` : 'You are lit!', Math.ceil(G.t) + '…'];
-    if (G.mode === 'round') return [h !== me ? `${NAMES[h]} is lit` : 'Slap someone!', Math.ceil(G.fuse) + 's'];
-    if (G.mode === 'rest') return [G.loser !== me ? `${NAMES[G.loser]} fizzled` : 'You fizzled', `${G.score[me]} pts`];
-    if (G.round) { const m = Math.max(...G.score), w = G.score.map((s, i) => s === m ? name(i) : 0).filter(Boolean); return [w.length > 1 ? 'Shared win' : w[0] === 'You' ? 'You win!' : `${w[0]} wins`, `${G.score[me]} pts`]; }
-    return ['Ring the bell', 'to start'];
-  };
-  let shown = '';
-  function draw() {
-    const [a, b] = status(), mic = net.role ? net.micState : '', key = [a, b, G.score, G.round, G.holder, me, mic, net.ids].join(); if (key === shown) return; shown = key;
-    { const { x, c, tex } = wrist; const on = G.holder === me; x.fillStyle = on ? '#ff6b4a' : '#2a1c4d'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = on ? '#2a0f16' : '#fff4e0'; x.textAlign = 'center'; x.font = `800 30px ${F}`; x.fillText(a, 128, mic ? 32 : 42, 240); x.font = `900 ${mic ? 46 : 58}px ${F}`; x.fillText(b, 128, mic ? 78 : 104, 240); if (mic) { x.font = `700 24px ${F}`; x.fillText({ on: 'Mic on', off: 'Mic muted', none: 'No mic' }[mic], 128, 112); } tex.needsUpdate = true; }
-    const { x, c, tex } = board; x.fillStyle = '#3a1c4a'; x.fillRect(0, 0, c.width, c.height); x.textAlign = 'left'; x.fillStyle = '#ffe8c8'; x.font = `900 60px ${F}`; x.fillText(G.round ? (G.mode === 'free' ? `${a}  Ring to replay` : `Round ${G.round} of ${ROUNDS}`) : 'Free play', 44, 84, 770);
-    NAMES.map((_, i) => [name(i) + (friends[i] ? ' (friend)' : ''), G.score[i], i]).sort((p, q) => q[1] - p[1]).forEach(([n, s, i], r) => { const y = 170 + r * 82; x.fillStyle = '#' + COLS[i].toString(16).padStart(6, '0'); x.beginPath(); x.arc(70, y - 16, 24, 0, 7); x.fill(); x.fillStyle = i === G.holder ? '#ff8a5a' : '#fff4e0'; x.font = `700 50px ${F}`; x.fillText(n + (i === G.holder ? ' (lit)' : ''), 120, y); x.textAlign = 'right'; x.fillText(s, 800, y); x.textAlign = 'left'; });
-    tex.needsUpdate = true;
-  }
-  draw();
 
-  // ---- friends ----
-  const poseOut = () => { // 21 numbers, see Critter.follow
-    const r = v => Math.round(v * 1000) / 1000, a = [player.head.x, player.head.y, player.head.z, quat.x, quat.y, quat.z, quat.w];
-    for (const s of [0, 1]) { const h = arms[s].h, p = player.hands[s].live ? h.position : player.head; a.push(p.x, p.y - (p === player.head ? .6 : 0), p.z, h.quaternion.x, h.quaternion.y, h.quaternion.z, h.quaternion.w); } return a.map(r);
-  };
+  // ---- noticing changes: the same looks and sounds for hosts and guests ----
+  const net = new Net({ message, roster, joined, left }), guest = () => net.role === 'guest';
+  const sources = [null, null], buzz = (s, ms) => sources.forEach(q => { try { q?.gamepad?.hapticActuators?.[0]?.pulse(s, ms)?.catch?.(() => {}); } catch {} });
+  const seen = { [TAG]: blank(), [MON]: blank() };
+  const copy = g => ({ ...g, s: [...g.s], lamps: [...g.lamps] });
+  function looks() {
+    for (const i of everyone) { const z = whereIs(i); crit[i].setLit(z === TAG && T.h === i); crit[i].setLook(z !== MON ? 0 : M.h === i ? 1 : isOut(M, i) ? 2 : 0); }
+    const k = zone !== MON ? 0 : M.h === me ? 1 : isOut(M, me) ? 2 : 0; if (k !== myLook) { myLook = k; for (const a of arms) dress(a.h, a.a, k); }
+    player.boost = k === 1 ? 1.5 : 1.35; player.top = k === 1 ? 8.5 : 7.5; for (const a of arms) a.g.visible = zone === TAG && T.h === me;
+    if (zone !== MON || M.mode !== 'count' || M.h !== me) player.locked = false;
+  }
+  function notice2() {
+    const a = seen[TAG], b = seen[MON]; let dirty = false;
+    if (a.h !== T.h || a.mode !== T.mode) { dirty = true; if (zone === TAG && inVR()) {
+      if (T.h >= 0 && T.h !== a.h) { sfx.tag(posOf(T.h)); burst(posOf(T.h), 18, 4); if (T.h === me || a.h === me) buzz(.9, 160); }
+      if (a.mode !== T.mode) { if (T.mode === 'rest') { sfx.fizz(posOf(T.l)); burst(posOf(T.l), 60, 7); if (T.l === me) buzz(1, 500); } else if (T.mode === 'round') sfx.bell(posOf(T.h)); else if (T.mode === 'free' && a.mode === 'rest' && T.r) sfx.win(); } } }
+    if (b.h !== M.h || b.mode !== M.mode || b.out !== M.out || b.r !== M.r) { dirty = true; if (zone === MON && inVR()) {
+      if (M.mode === 'count' && (b.mode !== 'count' || b.r !== M.r)) { if (M.h === me) { go(MON, DEN); player.locked = true; buzz(1, 400); } else go(MON); sfx.bell(null); }
+      if (M.mode === 'round' && b.mode === 'count') sfx.growl(posOf(M.h));
+      if (M.mode === 'rest' && b.mode !== 'rest') { if (M.l === 2) sfx.growl(null); else sfx.win(); }
+      for (const i of list(MON)) if (isOut(M, i) && !isOut(b, i)) { sfx.fizz(posOf(i)); burst(posOf(i), 40, 5); if (i === me || M.h === me) buzz(1, 350); } } }
+    M.lamps.forEach((v, k) => { if (v >= 1 && b.lamps[k] < 1 && zone === MON && inVR()) { sfx.lamp(LANTERNS[k]); burst(LANTERNS[k], 25, 4); } });
+    seen[TAG] = copy(T); seen[MON] = copy(M); if (dirty) looks();
+  }
+
+  // ---- words ----
+  let say = '', sayT = 0; const tell = (s, t = 5) => { say = s; sayT = t; };
+  function status() {
+    if (sayT > 0) return [say, zone === HUB ? 'The hub' : ''];
+    if (zone === HUB) { const n = folk(HUB).length; return [net.isPublic ? `Public hub ${net.code.slice(4)}` : net.role ? `Room ${net.code}` : 'Playing alone', n === 1 ? 'Just you' : `${n} here`]; }
+    const g = zone === TAG ? T : M, w = Math.ceil(g.w), pts = `${g.s[me]} pts`;
+    if (g.mode === 'free') { if (!g.r) return zone === TAG ? ['Ring the bell', 'to start'] : ['Mask or bell', 'to start']; const l = list(zone), m = Math.max(...l.map(i => g.s[i])), t = l.filter(i => g.s[i] === m); return [t.length > 1 ? 'Shared win' : t[0] === me ? 'You win!' : `${NAMES[t[0]]} wins`, pts]; }
+    if (zone === TAG) { if (g.mode === 'rest') return [g.l === me ? 'You fizzled' : `${NAMES[g.l] ?? 'Nobody'} fizzled`, pts]; return [g.h === me ? (g.mode === 'count' ? 'You are lit!' : 'Slap someone!') : `${NAMES[g.h]} is lit`, g.mode === 'count' ? w + '…' : Math.ceil(g.f) + 's']; }
+    if (g.mode === 'count') return [g.h === me ? 'You: monster!' : `Hide! ${NAMES[g.h]}`, w + '…'];
+    if (g.mode === 'rest') return [['', 'All lanterns lit', 'Everyone caught', 'Morning came', 'Monster left'][g.l] ?? '', pts];
+    return [g.h === me ? 'Catch them all' : isOut(g, me) ? 'Caught! A ghost' : `${g.lamps.filter(v => v >= 1).length} of 5 lit`, Math.ceil(g.f) + 's'];
+  }
+  let shownW = ''; const shownB = {};
+  function draw() {
+    const [a, b] = status(), mic = net.role ? net.micState : '', on = (zone === TAG && T.h === me) || (zone === MON && M.h === me), key = [a, b, mic, on, net.allQuiet].join();
+    if (key !== shownW) { shownW = key; const { x, c, tex } = wrist; x.fillStyle = on ? '#ff6b4a' : '#2a1c4d'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = on ? '#2a0f16' : '#fff4e0'; x.textAlign = 'center'; x.font = `800 30px ${F}`; x.fillText(a, 128, mic ? 32 : 42, 240); x.font = `900 ${mic ? 46 : 58}px ${F}`; x.fillText(b, 128, mic ? 78 : 104, 240); if (mic) { x.font = `700 24px ${F}`; x.fillText({ on: 'Mic on', off: 'Mic off', none: 'No mic' }[mic] + (net.allQuiet ? ', all muted' : ''), 128, 112, 240); } tex.needsUpdate = true; }
+    for (const z of [TAG, MON]) {
+      if (z !== zone) continue; const g = z === TAG ? T : M, l = list(z), k = [g.mode === 'free', g.r, g.h, g.out, me, l, l.map(i => g.s[i]), a].join(); if (k === shownB[z]) continue; shownB[z] = k;
+      const { x, c, tex } = boards[z]; x.fillStyle = z === TAG ? '#3a1c4a' : '#1c2c4c'; x.fillRect(0, 0, c.width, c.height); x.textAlign = 'left'; x.fillStyle = '#ffe8c8'; x.font = `900 56px ${F}`; x.fillText(g.mode === 'free' ? (g.r ? `${a}  Play again?` : 'Free play') : `Round ${g.r} of ${z === TAG ? TAG_ROUNDS : MON_ROUNDS}`, 44, 80, 770);
+      const row = Math.min(82, 560 / l.length); l.sort((p, q) => g.s[q] - g.s[p]).forEach((i, r) => { const y = 160 + r * row; x.fillStyle = '#' + COLS[i].toString(16).padStart(6, '0'); x.beginPath(); x.arc(70, y - 14, 21, 0, 7); x.fill(); x.fillStyle = i === g.h ? '#ff8a5a' : '#fff4e0'; x.font = `700 44px ${F}`; x.fillText(name(i) + (i !== me && !isBot(i) ? ' (player)' : '') + (i === g.h ? (z === TAG ? ' lit' : ' monster') : z === MON && isOut(g, i) ? ' caught' : ''), 120, y, 580); x.textAlign = 'right'; x.fillText(g.s[i], 800, y); x.textAlign = 'left'; }); tex.needsUpdate = true;
+    }
+  }
+
+  // ---- other people ----
+  const poseOut = () => { const r = v => Math.round(v * 1000) / 1000, a = [player.head.x, player.head.y, player.head.z, quat.x, quat.y, quat.z, quat.w]; for (const s of [0, 1]) { const h = arms[s].h, live = player.hands[s].live, p = live ? h.position : player.head; a.push(p.x, p.y - (live ? 0 : .6), p.z, h.quaternion.x, h.quaternion.y, h.quaternion.z, h.quaternion.w); } return a.map(r); };
   const nums = (a, n) => Array.isArray(a) && a.length === n && a.every(v => Number.isFinite(v) && Math.abs(v) < 1e6), int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  const seen = (i, pose) => { const f = friends[i]; if (!f) return; const ok = nums(pose, 21) && Math.hypot(pose[0], pose[1], pose[2]) < 60; f.snap = ok && !f.vr; f.vr = ok; if (ok) f.pose = pose; f.last = performance.now(); };
+  const inside = (x, y, z) => Math.hypot(x - Z[zoneAt(x)].ox, z) < 40 && Math.abs(y) < 60;
+  function hear(i, pose) { const f = friends[i]; if (!f) return; const ok = nums(pose, 21) && inside(pose[0], pose[1], pose[2]); const moved = ok && (!f.vr || zoneAt(pose[0]) !== zoneAt(f.pose[0])); f.vr = ok; if (ok) { f.pose = pose; if (moved) { f.snap = true; crit[i].pos.set(pose[0], pose[1] - .28, pose[2]); looks(); } } f.last = performance.now(); }
+  const goodGame = (g, z) => g && ['free', 'count', 'round', 'rest'].includes(g.mode) && nums(g.s, TOTAL) && nums(g.lamps, 5) && nums([g.f, g.w], 2) && int(g.h, -1, TOTAL - 1) && int(g.r, 0, 9) && int(g.out, 0, 2 ** TOTAL) && int(g.l, -1, TOTAL - 1);
+  function begin(from, z, mon) { if ((z !== TAG && z !== MON) || !present(from) || whereIs(from) !== z || games[z].g.mode !== 'free') return; z === TAG ? games[TAG].start() : games[MON].start(mon ? from : -1); }
+  const noteAt = {};
+  function chime(i) { if (!int(i, 0, 7)) return; if (zone === HUB && inVR()) { sfx.chime(CHIMES[i], i); burst(CHIMES[i], 3, 2); } }
   function message(from, d) { // everything here came over the network, so check it
     if (net.role === 'host') {
-      if (d.t === 'pose') seen(from, d.p);
-      else if (d.t === 'bell' && G.mode === 'free' && playing(from)) { bellSwing = 1; sfx.bell(BELL); startMatch(); }
-      else if (d.t === 'hit' && G.mode === 'round' && G.holder === from && int(d.i, 0, 5) && d.i !== from && playing(d.i) && !(d.i === G.safe && G.safeT > 0) && posOf(from).distanceTo(posOf(d.i)) < 3) give(d.i, from);
-    } else if (d.t === 'state' && Array.isArray(d.e) && nums(d.score, 6) && int(d.h, -1, 5) && int(d.l, -1, 5) && int(d.r, 0, ROUNDS) && nums([d.f, d.w], 2) && ['free', 'count', 'round', 'rest'].includes(d.m)) {
-      d.e.forEach((e, i) => { if (i === me || i > 5) return; if (friends[i]) seen(i, e); else if (nums(e, 9)) crit[i].unpack(e); });
-      const was = G.mode, held = G.holder; Object.assign(G, { score: d.score, fuse: d.f, t: d.w, round: d.r, loser: d.l, mode: d.m });
-      if (d.h !== held) lit(d.h, held);
-      if (inVR() && was !== d.m) { if (d.m === 'rest') boom(d.l); else if (d.m === 'round' || (d.m === 'count' && d.r === 1)) sfx.bell(BELL); else if (d.m === 'free' && was === 'rest') sfx.win(); }
-      draw();
+      if (d.t === 'pose') hear(from, d.p);
+      else if (d.t === 'start') begin(from, d.z, !!d.mon);
+      else if (d.t === 'hit' && int(d.i, 0, TOTAL - 1) && present(from)) games[whereIs(from)]?.hit(from, d.i);
+      else if (d.t === 'note' && int(d.i, 0, 7) && !(performance.now() - noteAt[from] < 80)) { noteAt[from] = performance.now(); chime(d.i); net.cast({ t: 'note', i: d.i, by: from }); }
+    } else if (d.t === 'note') { if (d.by !== me) chime(d.i); }
+    else if (d.t === 'state' && Array.isArray(d.p) && Array.isArray(d.b) && goodGame(d.g?.[0]) && goodGame(d.g?.[1])) {
+      people.forEach(i => { if (i !== me && friends[i]) hear(i, d.p[i]); });
+      d.b.forEach((e, k) => { if (k < TOTAL - PEOPLE && nums(e, 9) && inside(e[1], e[2], e[3]) && inside(e[4], e[5], e[6])) crit[PEOPLE + k].unpack(e); });
+      [T, M].forEach((g, k) => { for (const f in g) g[f] = d.g[k][f]; });
     }
   }
   let sendWait = 0;
   function sync(dt) {
-    if (!net.role || (sendWait -= dt) > 0) return; sendWait = .05; const mine = inVR() ? poseOut() : 0;
+    if (!net.role || (sendWait -= dt) > 0) return; sendWait = .06; const mine = inVR() ? poseOut() : 0;
     if (guest()) net.cast({ t: 'pose', p: mine });
-    else net.cast({ t: 'state', m: G.mode, h: G.holder, f: G.fuse, w: G.t, r: G.round, l: G.loser, score: G.score, e: others.map(i => i === me ? mine : friends[i] ? (friends[i].vr ? friends[i].pose : 0) : crit[i].pack()) });
+    else { const r = g => ({ ...g, f: +g.f.toFixed(2), w: +g.w.toFixed(2), lamps: g.lamps.map(v => +v.toFixed(3)) }); net.cast({ t: 'state', g: [r(T), r(M)], p: people.map(i => i === me ? mine : friends[i]?.vr ? friends[i].pose : 0), b: everyone.slice(PEOPLE).map(i => folk(home(i)).length ? crit[i].pack() : 0) }); }
   }
-  function roster(ids) {
-    for (const i of others) { const on = !!ids[i] && i !== me; if (on && !friends[i]) friends[i] = { vr: false, pose: null, last: 0 }; else if (!on && friends[i]) { friends[i] = null; if (i !== me) crit[i].free(); } }
-    draw(); roomText();
-  }
-  function takePlace(i) { // our colour and starting spot follow our place in the room
-    me = i; for (const a of arms) scene.remove(a.h, a.a); arms = makeArms(); arms[0].h.add(wrist.m); player.side = [0, -1.1, 1.1, -2.2, 2.2, 0][i]; player.placed = false;
-    crit.forEach((c, k) => { c.netHop = -1; c.setLit(false); if (k !== i && !friends[k]) c.free(); }); G.mode = 'free'; G.holder = -1; G.round = 0; G.score.fill(0);
+  function roster(ids) { for (const i of people) { const on = !!ids[i] && i !== me; if (on && !friends[i]) friends[i] = { vr: false, pose: null, last: 0 }; else if (!on) friends[i] = null; } draw(); roomText(); }
+  function takePlace(i) { // our colour follows our place in the room; games start afresh
+    const moved = i !== me; me = i; if (moved) { for (const a of arms) scene.remove(a.h, a.a); arms = makeArms(); arms[0].h.add(wrist.m); myLook = 0; }
+    crit.forEach(c => { c.netHop = -1; }); games[TAG].reset(); games[MON].reset(); player.locked = false; seen[TAG] = blank(); seen[MON] = blank();
+    if (!guest()) everyone.slice(PEOPLE).forEach(k => crit[k].free()); friends.fill(null); looks();
   }
   function joined() { takePlace(net.slot); roster(net.ids); }
-  function left(why) { takePlace(0); roster(Array(6).fill(null)); $('talk').textContent = why; }
-  const roomText = () => {
-    const r = !!net.role; $('room').hidden = r || $('enter').hidden; $('inroom').hidden = !r; if (!r) return;
-    $('mute').textContent = net.muted ? 'Unmute mic' : 'Mute mic'; $('mute').hidden = !net.mic;
-    $('talk').textContent = `Room ${net.code}: ${net.count} of 6 players here. ${net.mic ? net.muted ? 'Your mic is muted.' : 'Your mic is on.' : 'No microphone, so you can only listen.'}`;
-  };
+  let leaving = false;
+  function left(why, pub, hub) { takePlace(0); roster([]); $('talk').textContent = why; if (pub && inVR() && !leaving) { tell('Finding a new hub'); setTimeout(() => publicHub(hub), 300 + Math.random() * 1500); } }
+  let searching = false;
+  async function publicHub(from = 1) {
+    if (searching || net.role) return; searching = true; tell('Finding the hub', 60);
+    try { await net.findHub(from || 1); tell(net.muted && net.mic ? 'B or Y to talk' : 'You are in', 6); } catch (e) { if (e.message !== 'stopped') tell('Offline: alone', 8); }
+    searching = false; if (!inVR()) { net.leave(); takePlace(0); roster([]); }
+  }
+
+  // ---- page around the game ----
+  let vrOK = false;
+  const roomText = () => { const r = !!net.role && !net.isPublic; $('room').hidden = r || !vrOK; $('solo').hidden = r || !vrOK; $('inroom').hidden = !r; if (!r) return; $('mute').textContent = net.muted ? 'Turn mic on' : 'Turn mic off'; $('mute').hidden = !net.mic; $('talk').textContent = `Private room ${net.code}: ${net.count} of 8 players here. ${net.mic ? net.muted ? 'Your mic is off.' : 'Your mic is on.' : 'No microphone, so you can only listen.'}`; };
   const toggleMute = () => { if (net.mic) { net.setMuted(!net.muted); roomText(); draw(); } };
-  const enterRoom = async go => {
+  const enterRoom = async act => {
     const all = $('room').querySelectorAll('button,input'); all.forEach(b => b.disabled = true); $('talk').textContent = 'Connecting. Allow the microphone if asked.';
-    try { await go(); } catch (e) { $('talk').textContent = e.type === 'peer-unavailable' ? 'No room has that code. Check it with your friend.' : e.message === 'full' ? 'That room is full.' : 'Could not connect. Check the internet connection and try again.'; }
+    try { await act(); net.setMuted(false); roomText(); } catch (e) { net.closeMic(); $('talk').textContent = e.type === 'peer-unavailable' ? 'No room has that code. Check it with your friend.' : e.message === 'full' ? 'That room is full.' : 'Could not connect. Check the internet connection and try again.'; }
     all.forEach(b => b.disabled = false);
   };
   $('make').onclick = () => enterRoom(() => net.host());
   $('room').onsubmit = e => { e.preventDefault(); const c = cleanCode($('code').value); if (c.length < 6) $('talk').textContent = 'Room codes have 6 letters or numbers.'; else enterRoom(() => net.join(c)); };
-  $('mute').onclick = toggleMute; $('leave').onclick = () => { net.leave(); left('You left the room. Your mic is off.'); };
+  $('mute').onclick = toggleMute; $('leave').onclick = () => { net.leave(); net.closeMic(); left('You left the room. Your mic is off.'); };
   addEventListener('pagehide', () => net.leave());
 
   // ---- controllers ----
   const grips = [0, 1].map(i => {
-    const g = renderer.xr.getControllerGrip(i); rig.add(g); g.userData.side = -1;
+    const g = renderer.xr.getControllerGrip(i), ray = renderer.xr.getController(i); rig.add(g, ray); g.userData.side = -1; g.userData.ray = ray;
     g.addEventListener('connected', e => { const s = e.data.handedness === 'left' ? 0 : e.data.handedness === 'right' ? 1 : i; g.userData.side = s; sources[s] = e.data; });
     g.addEventListener('disconnected', () => { const s = g.userData.side; g.userData.side = -1; if (s >= 0) { sources[s] = null; player.hands[s].live = false; arms[s].h.visible = arms[s].a.visible = false; } });
     return g;
   });
-  const armed = [true, true], pressed = [false, false], pressedB = [false, false], palm = V();
+  const armed = [true, true], down = [{}, {}], palm = V(), aim = V(), to = V();
   arms[0].h.add(wrist.m); wrist.m.position.set(0, .1, -.06); wrist.m.rotation.set(-Math.PI / 2 + .35, 0, 0);
-  player.onTouch = (i, h) => { const v = Math.min(1, h.push.length() * 12); sfx.slap(h.pos, v); buzz(i, .2 + v * .5, 30); };
+  const near = (p, r) => player.hands.some(h => h.live && h.pos.distanceTo(p) < r);
+  let chimeWait = 0;
+  player.onTouch = (i, h) => {
+    const v = Math.min(1, h.push.length() * 12); sfx.slap(h.pos, v); try { sources[i]?.gamepad?.hapticActuators?.[0]?.pulse(.2 + v * .5, 30)?.catch?.(() => {}); } catch {}
+    if (zone === HUB && chimeWait <= 0) CHIMES.forEach((c, k) => { if (Math.hypot(h.pos.x - c.x, h.pos.z - c.z) < .36 && h.pos.y < c.y * 2 + .2) { chimeWait = .08; chime(k); if (net.role) net.cast({ t: 'note', i: k, by: me }); } });
+  };
+  function pointMute(ray) {
+    aim.set(0, 0, -1).applyQuaternion(ray.quaternion).applyQuaternion(rig.quaternion); let best = .16, who = -1; const from = player.world(ray.position, V());
+    for (const i of people) if (friends[i]?.vr && whereIs(i) === zone) { to.subVectors(crit[i].pos, from); if (to.length() < 20) { const a = to.angleTo(aim); if (a < best) { best = a; who = i; } } }
+    if (who >= 0) { net.toggleQuiet(who); tell(`${NAMES[who]} ${net.isQuiet(who) ? 'muted' : 'unmuted'}`, 3); }
+  }
 
+  let ringWait = 0, doorWait = 0, hitWait = 0, heart = 0;
   function play(dt, frame) {
     const pose = frame.getViewerPose(renderer.xr.getReferenceSpace()); if (!pose) return;
     const p = pose.transform.position, o = pose.transform.orientation; player.headLocal.set(p.x, p.y, p.z);
@@ -187,57 +226,77 @@ function boot() {
       if (live && !h.live) { player.aim(h); h.pos.copy(h.target); h.on = false; } h.live = live; arms[s].h.visible = arms[s].a.visible = live;
       const gp = sources[s]?.gamepad; if (!gp) continue;
       const ax = gp.axes[2] ?? gp.axes[0] ?? 0; if (Math.abs(ax) < .4) armed[s] = true; else if (armed[s] && Math.abs(ax) > .7) { armed[s] = false; player.turn(-Math.sign(ax) * Math.PI / 6); }
-      const btn = !!gp.buttons[4]?.pressed; if (btn && !pressed[s]) comfort = !comfort; pressed[s] = btn;
-      const bb = !!gp.buttons[5]?.pressed; if (bb && !pressedB[s]) toggleMute(); pressedB[s] = bb;
+      const click = (k, f) => { const b = !!gp.buttons[k]?.pressed; if (b && !down[s][k]) f(); down[s][k] = b; };
+      click(0, () => pointMute(g.userData.ray)); click(3, () => { if (net.role) { net.allQuiet = !net.allQuiet; tell(net.allQuiet ? 'Everyone muted' : 'Everyone unmuted', 3); } }); click(4, () => comfort = !comfort); click(5, toggleMute);
     }
-    if (!player.placed) player.spawn();
-    player.update(dt);
-    quat.set(o.x, o.y, o.z, o.w).premultiply(rig.quaternion); fwd.set(0, 0, -1).applyQuaternion(quat); yawOnly.setFromQuaternion(quat, 'YXZ');
+    quat.set(o.x, o.y, o.z, o.w); yawOnly.setFromQuaternion(quat, 'YXZ'); yawOnly.y += rig.rotation.y;
+    if (!player.placed) go(HUB);
+    player.update(dt); rig.updateMatrix(); quat.set(o.x, o.y, o.z, o.w).premultiply(rig.quaternion); fwd.set(0, 0, -1).applyQuaternion(quat); yawOnly.setFromQuaternion(quat, 'YXZ');
     for (const g of grips) { const s = g.userData.side; if (s < 0) continue; const A = arms[s], h = player.hands[s]; A.h.position.copy(h.pos); A.h.quaternion.copy(rig.quaternion).multiply(g.quaternion); shoulder.set(A.s * .19, -.24, .06).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yawOnly.y).add(player.head); stretch(A.a, shoulder, h.pos); }
     listen(player.head, fwd);
     const speed = player.held ? 0 : player.vel.length(), m = tunnel.material; m.opacity += ((comfort ? THREE.MathUtils.clamp((speed - 2) / 4, 0, .9) : 0) - m.opacity) * Math.min(1, dt * 8); tunnel.visible = m.opacity > .02;
-    bellWait -= dt; if (bellWait <= 0) for (const h of player.hands) if (h.live && h.pos.distanceTo(BELL) < .28) { bellWait = 1.5; bellSwing = 1; sfx.bell(BELL); if (G.mode === 'free') guest() ? net.cast({ t: 'bell' }) : startMatch(); }
+
+    ringWait -= dt; doorWait -= dt; chimeWait -= dt; hitWait -= dt; sayT -= dt;
+    const start = mon => { ringWait = 1.5; if (guest()) net.cast({ t: 'start', z: zone, mon }); else begin(me, zone, mon); };
+    if (ringWait <= 0 && BELLS[zone] && near(BELLS[zone], .28)) { bells[zone].userData.swing = 1; sfx.bell(BELLS[zone]); start(false); }
+    else if (ringWait <= 0 && zone === MON && M.mode === 'free' && near(MASK, .3)) { sfx.growl(MASK); start(true); }
+    if (doorWait <= 0) for (const d of Z[zone].doors) { const a = player.head.x - d.x, b = player.head.z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw); if (Math.abs(a * c - b * s) < 1.05 && Math.abs(a * s + b * c) < .35 && player.head.y < 2.7) { doorWait = 1; sfx.door(); go(d.to); looks(); break; } }
+    if (zone === HUB && player.vel.y < .5 && Math.hypot(player.head.x - DRUM.x, player.head.z - DRUM.z) < 2 && player.head.y < DRUM.y + .62) { player.letGo(); player.vel.y = 8.5; sfx.boing(DRUM); buzz(.6, 80); }
+    const G = games[zone];
+    if (G && G.g.mode === 'round') {
+      if (G.g.h === me && hitWait <= 0) for (const i of list(zone)) if (i !== me && !(zone === MON && isOut(M, i)) && near(posOf(i), zone === MON ? .62 : .52)) { hitWait = .25; guest() ? net.cast({ t: 'hit', i }) : G.hit(me, i); break; }
+      if (zone === MON && M.h !== me && M.h >= 0 && !isOut(M, me)) { const d = posOf(M.h).distanceTo(player.head); heart -= dt; if (d < 13 && heart <= 0) { heart = .45 + d * .07; sfx.heart(.6 * (1 - d / 14)); } }
+    }
   }
 
-  let last = 0; const heat = V();
+  let last = 0, tickF = 0; const heat = V();
   function tick(time, frame) {
     const dt = Math.min(.034, Math.max(.001, (time - last) / 1000)); last = time;
-    const vr = renderer.xr.isPresenting, s = renderer.xr.getSession();
-    if (vr && s.visibilityState === 'hidden') return;
+    const vr = inVR(), s = renderer.xr.getSession(); if (vr && s.visibilityState === 'hidden') return;
     if (vr && frame) play(dt, frame);
-    else { const a = Math.sin(time * .00008) * .5 + .25; rig.position.set(0, 0, 0); rig.rotation.y = 0; camera.position.set(Math.sin(a) * 19, 4.2, Math.cos(a) * 19); camera.lookAt(0, 3.6, 0); }
+    else { if (zone !== HUB) show(HUB); const a = Math.sin(time * .00008) * .4 + .2; rig.position.set(0, 0, 0); rig.rotation.y = 0; camera.position.set(200 + Math.sin(a) * 14, 3.4, Math.cos(a) * 14); camera.lookAt(200, 3, -3); }
     const now = performance.now(); friends.forEach(f => { if (f?.vr && now - f.last > 5000) f.vr = false; });
-    if (guest()) guestRules(dt); else if (vr || friends.some(f => f?.vr)) rules(dt); draw();
-    const holder = G.holder, live = G.mode === 'round' || G.mode === 'count';
-    let prey = null; if (holder >= 0 && isBot(holder)) { let b = 1e9; for (let i = 0; i < 6; i++) if (i !== holder && playing(i) && !(i === G.safe && G.safeT > 0)) { const d = posOf(i).distanceTo(posOf(holder)) * (isBot(i) ? 1 : .85); if (d < b) { b = d; prey = posOf(i); } } }
+    if (guest()) { for (const g of [T, M]) if (g.mode === 'round') g.f = Math.max(0, g.f - dt); else g.w -= dt; } else { games[TAG].step(dt); games[MON].step(dt); }
+    notice2(); draw();
+    if (vr && zone === TAG && T.mode === 'round') { const e = T.f < 5 ? .25 : T.f < 12 ? .5 : 1, k = Math.floor(T.f / e); if (k !== tickF) { tickF = k; sfx.tick(T.f < 5); } }
+
     crit.forEach((b, i) => {
       if (i === me) { b.root.visible = false; return; }
-      const f = friends[i]; if (f) { b.root.visible = f.vr; if (f.vr) { b.follow(dt, f.pose, f.snap); f.snap = false; } b.bubble.visible = net.place(i, f.vr ? b.pos : player.head); return; }
-      b.root.visible = true; const was = b.t; b.update(dt, !live ? {} : i === holder && prey ? { chase: prey } : { flee: posOf(holder) }, guest() || (G.mode === 'count' && i === holder), c => vr && sfx.land(c.pos)); if (vr && was === 1 && b.t < 1) sfx.hop(b.pos); });
-    if (live && holder >= 0 && Math.random() < dt * 40) { holder !== me ? crit[holder].bulb.getWorldPosition(heat) : heat.copy(player.hands[Math.random() * 2 | 0].pos); burst(heat, 1, 1.5); }
+      if (!isBot(i)) { const f = friends[i], here = !!f?.vr && whereIs(i) === zone; b.root.visible = here; if (!f) return; if (f.vr) { b.follow(dt, f.pose, f.snap); f.snap = false; b.setTag(NAMES[i] + (net.isQuiet(i) ? ' (muted)' : '')); } b.bubble.visible = net.place(i, f.vr && vr ? b.pos : player.head, !(f.vr && vr) || here); return; }
+      const z = home(i), G = games[z], on = !G || list(z).includes(i) || !folk(z).length; b.root.visible = z === zone && on && !(z === MON && isOut(M, i)); if (z !== zone && (guest() || !folk(z).length)) return;
+      const goal = G ? G.goal(i) : {}, was = b.t; b.update(dt, goal || {}, guest() || !goal, c => vr && z === zone && sfx.land(c.pos)); if (vr && z === zone && was === 1 && b.t < 1) sfx.hop(b.pos);
+    });
+    if (zone === TAG && T.h >= 0 && Math.random() < dt * 40) { T.h !== me ? crit[T.h].bulb.getWorldPosition(heat) : heat.copy(player.hands[Math.random() * 2 | 0].pos); burst(heat, 1, 1.5); }
+    if (zone === HUB) { fire.scale.setScalar(1.5 + Math.sin(time * .013) * .2 + Math.sin(time * .031) * .12); if (Math.random() < dt * 8) burst(fire.position, 1, 2); }
+    lanterns.forEach(({ m, g }, k) => { const v = M.lamps[k]; m.material.color.setHex(v >= 1 ? 0xfff2b0 : 0x5a86c8).lerp(heatC, v >= 1 ? 0 : v); m.rotation.y = time * .001; g.visible = v > 0; g.scale.setScalar(.3 + v * 2.6); });
+    mask.visible = M.mode === 'free'; mask.position.y = MASK.y + Math.sin(time * .002) * .04; veils.forEach((v, i) => v.material.opacity = .55 + .15 * Math.sin(time * .002 + i));
     for (let i = 0; i < N; i++) if (life[i] > 0) { life[i] -= dt; sv[i].y -= 4 * dt; sp[i * 3] += sv[i].x * dt; sp[i * 3 + 1] = life[i] > 0 ? sp[i * 3 + 1] + sv[i].y * dt : -99; sp[i * 3 + 2] += sv[i].z * dt; } sg.attributes.position.needsUpdate = true;
-    sync(dt);
-    bellSwing *= Math.exp(-2 * dt); bell.rotation.z = Math.sin(time * .02) * bellSwing * .5;
+    sync(dt); for (const b of bells) if (b) { b.userData.swing *= Math.exp(-2 * dt); b.rotation.z = Math.sin(time * .02) * b.userData.swing * .5; }
     renderer.render(scene, camera);
   }
-  size(); renderer.setAnimationLoop(tick);
+  const heatC = new THREE.Color(0xffb050);
+  show(HUB); size(); renderer.setAnimationLoop(tick);
 
   // ---- entering VR (the only way to play) ----
-  const btn = $('enter'), note = $('note'), xr = navigator.xr;
+  const note = $('note'), xr = navigator.xr;
   const check = async () => {
-    let ok = false; try { ok = await xr?.isSessionSupported('immersive-vr'); } catch {}
-    btn.hidden = !ok; note.textContent = ok ? 'You need both controllers and clear space at arm’s length.' : !isSecureContext ? 'VR only starts from a secure https:// address.' : 'This game is VR only. Open this page in your headset’s browser to play.';
+    try { vrOK = !!await xr?.isSessionSupported('immersive-vr'); } catch { vrOK = false; }
+    $('enter').hidden = !vrOK; roomText();
+    note.textContent = vrOK ? 'Enter VR takes you to the public hub, where you may meet strangers. Your mic starts off. Players connect directly, so others could find out your IP address. You need both controllers and clear space.' : !isSecureContext ? 'VR only starts from a secure https:// address.' : 'This game is VR only. Open this page in your headset’s browser to play.';
   };
-  const recheck = () => check().then(roomText); xr?.addEventListener?.('devicechange', recheck); recheck();
-  btn.onclick = async () => {
-    startSound(); btn.disabled = true;
+  xr?.addEventListener?.('devicechange', check); check();
+  async function enter(alone) {
+    startSound(); const btns = [$('enter'), $('solo')]; btns.forEach(b => b.disabled = true); const pub = !alone && !net.role;
+    if (pub) { await net.openMic(); net.setMuted(true); }
     try {
-      const s = await xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
-      s.addEventListener('end', () => { arms.forEach(a => { a.h.visible = a.a.visible = false; }); tunnel.visible = false; if (!guest() && !friends.some(f => f?.vr)) { if (G.holder >= 0) give(-1, -1); G.mode = 'free'; G.round = 0; } camera.fov = 60; setTimeout(size, 50); draw(); });
-      player.placed = false; await renderer.xr.setSession(s); renderer.xr.setFoveation(1);
-    } catch (e) { note.textContent = `VR did not start: ${e.message}`; }
-    btn.disabled = false;
-  };
-  if (location.hash === '#debug') window.fusetail = { G, player, crit, friends, net, me: () => me, nodes, renderer, startMatch, give };
+      const s = await xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); let napping = 0; leaving = false;
+      s.addEventListener('visibilitychange', () => { clearTimeout(napping); if (!pub) return; if (s.visibilityState === 'hidden') napping = setTimeout(() => { if (net.role === 'host') { net.leave(); takePlace(0); roster([]); } }, 8000); else if (!net.role) publicHub(); }); // a host who takes the headset off hands the hub on
+      s.addEventListener('end', () => { leaving = true; clearTimeout(napping); arms.forEach(a => { a.h.visible = a.a.visible = false; }); tunnel.visible = false; player.locked = false; net.search = null; if (pub) { net.leave(); net.closeMic(); takePlace(0); roster([]); } camera.fov = 60; setTimeout(size, 50); });
+      player.placed = false; await renderer.xr.setSession(s); renderer.xr.setFoveation(1); if (pub) publicHub();
+    } catch (e) { if (pub) net.closeMic(); note.textContent = e.name === 'SecurityError' || e.name === 'NotAllowedError' ? 'Ready. Press Enter VR once more.' : `VR did not start: ${e.message}`; }
+    btns.forEach(b => b.disabled = false);
+  }
+  $('enter').onclick = () => enter(false); $('solo').onclick = () => enter(true);
+  if (location.hash === '#debug') window.fusetail = { T, M, games, player, crit, friends, net, renderer, go, begin, list, folk, me: () => me, zone: () => zone, Z, LANTERNS, MASK };
 }
 size(); setTimeout(boot, 30);

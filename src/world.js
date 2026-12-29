@@ -1,20 +1,30 @@
-// The level: a list of solid shapes used for both collision (signed distance) and drawing.
+// Three places, far apart along x: 0 Fuse Tag, 1 the hub, 2 Be the Monster. Each is a list of solid shapes used for both collision (signed distance) and drawing.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const RADIUS = 24, SPAWN = new THREE.Vector3(0, 1.1, 18);
-export const BELL = new THREE.Vector3(.8, 1.15, 16);
+const vec = (x, y, z) => new THREE.Vector3(x, y, z), rgb = h => new THREE.Color(h);
+const place = (k, R, spawn, look) => ({ k, ox: k * 200, R, spawn: vec(k * 200 + spawn[0], spawn[1], spawn[2]), prims: [], lamps: [], nodes: [], doors: [], group: new THREE.Group(), ...look });
+export const TAG = 0, HUB = 1, MON = 2;
+export const Z = [
+  place(0, 24, [0, 1.1, 18], { sun: vec(-.55, .5, -.67), sunCol: 0xffb070, sunPow: 1.5, amb: 0x8c7fe0, bounce: 0x9a4a78, ground: 0x4a7f6d, wall: 0x7a5a9a, far: 0x6b3f86, fog: 0xe0708a, sky: [0xff9a6a, 0xd4588f, 0x2c2063], disc: 0xffe9b0, hemi: 2.2, dir: 2.4 }),
+  place(1, 20, [0, 1.1, 11], { sun: vec(.5, .7, -.5), sunCol: 0xffe2a8, sunPow: 1.35, amb: 0x86c8e0, bounce: 0xd8a070, ground: 0xe0b878, wall: 0x3f9fa8, far: 0x58b0b8, fog: 0xa8e0dc, sky: [0xffe6bc, 0x7fd6dc, 0x2a86c0], disc: 0xfffbe0, hemi: 2.6, dir: 2.6 }),
+  place(2, 24, [0, 1.1, 18], { sun: vec(.45, .6, -.66), sunCol: 0x86b4ff, sunPow: 1.05, amb: 0x4a7298, bounce: 0x24304e, ground: 0x365a58, wall: 0x37406a, far: 0x1c2c4c, fog: 0x16283f, sky: [0x2c5a6c, 0x16283f, 0x070d1e], disc: 0xe4f2ff, hemi: 1.5, dir: 1.3 }),
+];
+Z.forEach(z => z.sun.normalize());
+export const zoneAt = x => x > 300 ? 2 : x > 100 ? 1 : 0;
+export const BELLS = [vec(.8, 1.15, 16), null, vec(401, 1.15, 16)], MASK = vec(399.4, 1.25, 15.4), DEN = vec(400, 1.1, -19);
+export const LANTERNS = [], CHIMES = [], DRUM = vec(200, .7, 0);
+let cur = Z[0];
 let seed = 7;
 export const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-const prims = [], lamps = [];
 const mat = new THREE.Matrix4(), hyp = Math.hypot, max = Math.max, min = Math.min, abs = Math.abs;
 
 function add(type, x, y, z, a, b, c, col, euler) {
-  const p = { type, x, y, z, a, b, c, col, m: null, e: euler };
+  const p = { type, x: x + cur.ox, y, z, a, b, c, col, m: null, e: euler };
   p.br = type === 'ball' ? a : type === 'cyl' ? hyp(a, b) : hyp(a, b, c);
   if (euler) { mat.makeRotationFromEuler(new THREE.Euler(...euler)).transpose(); p.m = [...mat.elements]; }
-  prims.push(p); return p;
+  cur.prims.push(p); return p;
 }
 const cyl = (x, y, z, r, h, q, col, e) => add('cyl', x, y, z, r, h, q, col, e);   // radius, half height, rounding
 const ball = (x, y, z, r, col) => add('ball', x, y, z, r, 0, 0, col);
@@ -25,7 +35,7 @@ function mush(x, z, h, r, c, glow) {
   const t = min(.42, h * .3), s = max(.2, r * .2), col = CAPS[c % 5];
   if (h > 2 * t) cyl(x, (h - t) / 2, z, s, (h - t) / 2, .04, STEM);
   cyl(x, h - t, z, r, t, t * .8, col);
-  if (glow) lamps.push({ x, y: h - 2 * t - .4, z, r: s, col: new THREE.Color(col), power: r * 1.5 });
+  if (glow) cur.lamps.push({ x: x + cur.ox, y: h - 2 * t - .4, z, r: s, col: new THREE.Color(col), power: r * 1.5 });
 }
 function log(x1, y1, z1, x2, y2, z2, r) {
   const d = new THREE.Vector3(x2 - x1, y2 - y1, z2 - z1), L = d.length();
@@ -33,10 +43,20 @@ function log(x1, y1, z1, x2, y2, z2, r) {
   cyl((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, r, L / 2, .06, WOOD, [e.x, e.y, e.z]);
 }
 
+/** A doorway that carries players to another place. */
+function door(x, z, yaw, to, col, label) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (const k of [-1, 1]) cyl(x + c * 1.25 * k, 1.35, z - s * 1.25 * k, .2, 1.35, .08, col);
+  box(x, 2.85, z, 1.6, .18, .26, col, [0, yaw, 0]);
+  cur.doors.push({ x: x + cur.ox, z, yaw, to, col, label });
+}
+const board = (x, z, w, yaw) => box(x, 1.3, z, w, .8, .06, WOOD, [0, yaw, 0]);
+
+// ==== Fuse Tag: mushroom canyon ====
 // Middle: great stump with a towering mushroom spiral
 cyl(0, 1.2, 0, 4.2, 1.2, .25, WOOD);
 cyl(0, 6, 0, .9, 4.6, .05, STEM); cyl(0, 10.2, 0, 5, .55, .45, CAPS[0]);
-lamps.push({ x: 0, y: 8.9, z: 0, r: .9, col: new THREE.Color(0xffa060), power: 10 });
+cur.lamps.push({ x: 0, y: 8.9, z: 0, r: .9, col: new THREE.Color(0xffa060), power: 10 });
 for (let i = 0; i < 8; i++) { const a = i * .85, r = 2.5; cyl(Math.cos(a) * r, 3.2 + i * .82, Math.sin(a) * r, .95, .16, .12, CAPS[(i % 4) + 1]); }
 // Four groves, each a staircase of caps joined to the next by logs
 for (let g = 0; g < 4; g++) {
@@ -58,16 +78,47 @@ box(0, 1, -14, 3.2, 1, .5, ROCK, [0, .1, 0]); box(-4.6, 1.6, -15, .5, 1.6, 1.8, 
 for (const [x, z, r, up] of [[19, 7, 5, 1.3], [-19, -7, 6, 1.6], [7, -19, 5, 1.2], [-8, 19.5, 4, 1]]) ball(x, up - r, z, r, 0x4a7f6d);
 for (let n = 0, tries = 0; n < 22 && tries < 900; tries++) {
   const a = rnd() * 6.283, r = 6 + rnd() * 16.5, x = Math.cos(a) * r, z = Math.sin(a) * r;
-  if (hyp(x - SPAWN.x, z - SPAWN.z) < 7.5 || prims.some(p => hyp(p.x - x, p.z - z) < min(p.br, 3.2) + 1.3)) continue;
+  if (hyp(x, z - 18) < 7.5 || cur.prims.some(p => hyp(p.x - x, p.z - z) < min(p.br, 3.2) + 1.3)) continue;
   n % 3 ? mush(x, z, .7 + rnd() * 1.5, .7 + rnd() * .6, n, n % 4 === 1) : ball(x, .2, z, .6 + rnd() * .7, ROCK); n++;
 }
-// Bell post and notice boards by the start
-cyl(BELL.x, .4, BELL.z, .09, .4, .02, WOOD);
-box(-2.6, 1.3, 14.9, 1.25, .8, .06, WOOD, [0, .5, 0]); box(4, 1.3, 14.7, 1.05, .8, .06, WOOD, [0, -.5, 0]);
+const start = (bx) => { cyl(bx, .4, 16, .09, .4, .02, WOOD); board(-2.6, 14.9, 1.25, .5); board(4, 14.7, 1.05, -.5); door(0, 21.6, 0, HUB, 0x3f9fa8, 'Back to the hub'); };
+start(.8);
+
+// ==== The hub: a sunny cove to hang about in ====
+cur = Z[HUB];
+cyl(0, .35, 0, 2.1, .35, .2, CAPS[0]); cyl(0, .12, 0, 2.6, .12, .05, STEM);
+door(-6.5, -6.5, .72, TAG, 0xff6b4a, 'Fuse Tag'); door(6.5, -6.5, -.72, MON, 0x5b4a9c, 'Be the Monster');
+board(-3.6, 7.6, 1.25, .6); board(3.6, 7.6, 1.25, -.6);
+cyl(0, 4.4, -13, 1.2, 4.4, .1, WOOD); cyl(0, 9, -13, 4.6, .4, .35, 0x3fae7c); cyl(1.5, 10.6, -13.6, 2.6, .5, .45, 0x57c08a);
+for (let i = 0; i < 9; i++) { const a = i * .9 + 1.2; cyl(Math.cos(a) * 2.2, .9 + i * .88, -13 + Math.sin(a) * 2.2, .85, .14, .1, CAPS[i % 5]); }
+for (const s of [-1, 1]) { mush(s * 9.5, -12.5, 5.6, 2.2, s < 0 ? 2 : 3, true); log(s * 1, 7, -13, s * 8.6, 5.4, -12.6, .3); mush(s * 13, -8.6, 3.6, 1.6, 1); mush(s * 15, -4.6, 1.9, 1.4, 4); }
+for (let i = 0; i < 7; i++) { const a = i * .898; mush(-11 + Math.cos(a) * 2.6, 5 + Math.sin(a) * 2.6, .55, .55, i); }  // seats round a fire
+cyl(-11, .1, 5, .8, .1, .05, ROCK); cur.lamps.push({ x: 189, y: .2, z: 5, r: .3, col: rgb(0xff8a3a), power: 5 });
+for (let i = 0; i < 8; i++) { // slap these to play a tune
+  const a = -1.1 + i * .34, x = 7 + Math.cos(a) * 5, z = 4 + Math.sin(a) * 5, h = 1.5 - i * .1; cyl(x, h / 2, z, .22, h / 2, .08, CAPS[i % 5]); CHIMES.push(vec(x + 200, h / 2, z)); }
+ball(-6, -2.6, 15.5, 4, 0x4fae8c); ball(8, -3, 14.5, 4.4, 0x4fae8c);
+
+// ==== Be the Monster: Lantern Hollow, at night ====
+cur = Z[MON];
+start(1); cyl(-.6, .5, 15.4, .3, .5, .08, ROCK);
+cyl(0, 1.5, -2, 5, 1.5, .3, 0x4d5686); cyl(0, 5.5, -2, 1.1, 2.6, .1, 0x5c6796); cyl(0, 8.3, -2, 3.2, .35, .3, 0x2f8a86); cur.lamps.push({ x: 400, y: 7.4, z: -2, r: .9, col: rgb(0x58ffd8), power: 7 });
+for (let i = 0; i < 6; i++) { const a = i * 1.05 + .5, r = 6.1 - i * .55; cyl(Math.cos(a) * r, .5 + i * 1.15, -2 + Math.sin(a) * r, 1, .5, .15, 0x5c6796); }
+[[14, 6, 0], [9.5, -14, 3], [-9.5, -14, .6], [-15.5, .5, 4.2], [-9, 9, 1.4]].forEach(([x, z, h], i) => {
+  cyl(x, h / 2 + .1, z, 1.7, h / 2 + .1, .1, 0x5c6796); const top = h + .2; cyl(x, top + .35, z, .07, .35, .02, WOOD);
+  LANTERNS.push(vec(x + 400, top + .95, z)); cur.lamps.push({ x: x + 400, y: top + .95, z, r: 0, col: rgb(0x6090ff), power: 2 });
+  for (let k = 1, b = i * 1.7; k * 1.3 < h; k++, b += .9) cyl(x + Math.cos(b) * 2.7, k * .55, z + Math.sin(b) * 2.7, .95, k * .55, .12, 0x4d5686);
+});
+log(-14.2, 4.3, 0, -4, 2.9, -2, .32); log(8.5, 3.1, -12.8, 3, 2.9, -5, .32);
+for (const [x, z, w, h, yaw] of [[7, 11, 2.2, 1.5, .4], [-4, 7.5, 2, 1.3, -.3], [6.5, 3.5, 1.8, 1.8, 1.2], [15, -5, 2.4, 1.6, 1.4], [-15, -8, 2.2, 1.7, .7], [0, -12, 2.6, 1.4, 0], [-14, 14, 1.8, 1.5, .8], [18, 1, 1.6, 2, .2]]) box(x, h, z, w, h, .4, 0x424b7a, [0, yaw, 0]);
+for (let n = 0, tries = 0; n < 16 && tries < 900; tries++) {
+  const a = rnd() * 6.283, r = 6 + rnd() * 16, x = Math.cos(a) * r, z = Math.sin(a) * r;
+  if (hyp(x, z - 18) < 7 || hyp(x, z + 19) < 3 || cur.prims.some(p => hyp(p.x - 400 - x, p.z - z) < min(p.br, 3) + 1.3)) continue;
+  n % 2 ? mush(x, z, 1 + rnd() * 2, .8 + rnd() * .6, 3 + n % 2, n % 4 === 1) : ball(x, .2, z, .7 + rnd() * .8, 0x4d5686); n++;
+}
 
 /** Signed distance from a point to the nearest solid. */
 export function sdf(x, y, z) {
-  let d = min(y, RADIUS - hyp(x, z));
+  const Q = Z[x > 300 ? 2 : x > 100 ? 1 : 0], prims = Q.prims; let d = min(y, Q.R - hyp(x - Q.ox, z));
   for (let i = 0; i < prims.length; i++) {
     const p = prims[i]; let a = x - p.x, b = y - p.y, c = z - p.z;
     const lim = d + p.br;
@@ -104,22 +155,21 @@ function shape(p) {
   if (p.e) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...p.e)));
   return g.translate(p.x, p.y, p.z);
 }
-const SUN = new THREE.Vector3(-.55, .5, -.67).normalize(), SUNC = new THREE.Color(0xffb070), SKY = new THREE.Color(0x8c7fe0), BOUNCE = new THREE.Color(0x9a4a78);
 const cache = new Map();
 function light(x, y, z, n) {
-  const k = `${x * 50 | 0},${y * 50 | 0},${z * 50 | 0},${n.x * 9 | 0},${n.y * 9 | 0},${n.z * 9 | 0}`;
+  const k = `${(x - cur.ox) * 50 | 0},${y * 50 | 0},${z * 50 | 0},${n.x * 9 | 0},${n.y * 9 | 0},${n.z * 9 | 0}`;
   let c = cache.get(k); if (c) return c;
   let ao = 0; for (const h of [.15, .5, 1.2]) ao += max(0, h - sdf(x + n.x * h, y + n.y * h, z + n.z * h)) / h;
   ao = max(.25, 1 - ao * .33);
-  let s = max(0, n.dot(SUN));
+  let s = max(0, n.dot(cur.sun));
   if (s > 0) for (let i = 0, t = .12; i < 16 && t < 16; i++) {
-    const X = x + n.x * .05 + SUN.x * t, Y = y + n.y * .05 + SUN.y * t, Z = z + n.z * .05 + SUN.z * t;
-    if (hyp(X, Z) > RADIUS - .3) break;
-    const d = sdf(X, Y, Z); if (d < .02) { s = 0; break; } t += max(d, .15);
+    const X = x + n.x * .05 + cur.sun.x * t, Y = y + n.y * .05 + cur.sun.y * t, W = z + n.z * .05 + cur.sun.z * t;
+    if (hyp(X - cur.ox, W) > cur.R - .3) break;
+    const d = sdf(X, Y, W); if (d < .02) { s = 0; break; } t += max(d, .15);
   }
-  c = new THREE.Color().copy(SKY).lerp(BOUNCE, .5 - n.y * .5).multiplyScalar(ao * .85);
-  c.r += SUNC.r * s * 1.5; c.g += SUNC.g * s * 1.5; c.b += SUNC.b * s * 1.5;
-  for (const l of lamps) {
+  c = new THREE.Color().copy(cur.ambC).lerp(cur.bounceC, .5 - n.y * .5).multiplyScalar(ao * .85);
+  c.r += cur.sunC.r * s * cur.sunPow; c.g += cur.sunC.g * s * cur.sunPow; c.b += cur.sunC.b * s * cur.sunPow;
+  for (const l of cur.lamps) {
     const a = l.x - x, b = l.y - y, e = l.z - z, d = hyp(a, b, e); if (d > 7) continue;
     const w = l.power * ao * (.35 + .65 * max(0, (a * n.x + b * n.y + e * n.z) / (d + .01))) / (2 + d * d * 1.4) * (1 - d / 7);
     c.r += l.col.r * w; c.g += l.col.g * w; c.b += l.col.b * w;
@@ -144,45 +194,29 @@ function bake(g, hex, centre, flipIn) {
   }
   g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return g;
 }
-export function buildWorld(scene) {
-  const parts = prims.map(p => bake(shape(p), p.col, new THREE.Vector3(p.x, p.y, p.z)));
-  const ground = new THREE.PlaneGeometry(50, 50, 66, 66).rotateX(-Math.PI / 2);
-  parts.push(bake(ground, 0x4a7f6d, new THREE.Vector3(0, -9, 0)));
-  const cliff = new THREE.CylinderGeometry(RADIUS, RADIUS, 15, 80, 9, true).translate(0, 7.5, 0), q = cliff.attributes.position;
-  for (let i = 0; i < q.count; i++) { const a = Math.round(Math.atan2(q.getZ(i), q.getX(i)) * 40), y = q.getY(i), k = 1 + .008 * (1 + Math.sin(a * 3.7 + y * 2.3)); q.setX(i, q.getX(i) * k); q.setZ(i, q.getZ(i) * k); }
-  parts.push(bake(cliff, 0x7a5a9a, new THREE.Vector3(0, 7.5, 0), true));
-  // glowing gills under the lamp caps
-  for (const l of lamps) {
-    const g = new THREE.SphereGeometry(l.r + .16, 10, 6).scale(1, .5, 1).translate(l.x, l.y + .35, l.z).toNonIndexed();
-    g.deleteAttribute('uv'); g.deleteAttribute('normal');
-    const c = l.col.clone().lerp(new THREE.Color(1, 1, .8), .6), A = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < A.length; i += 3) c.toArray(A, i);
-    g.setAttribute('color', new THREE.BufferAttribute(A, 3)); parts.push(g);
+const flat = (g, hex) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); g.deleteAttribute('normal'); const c = rgb(hex), A = new Float32Array(g.attributes.position.count * 3); for (let k = 0; k < A.length; k += 3) c.toArray(A, k); g.setAttribute('color', new THREE.BufferAttribute(A, 3)); return g; };
+export function buildPlace(k, scene) {
+  const z = cur = Z[k], o = z.ox; z.ambC = rgb(z.amb); z.bounceC = rgb(z.bounce); z.sunC = rgb(z.sunCol);
+  const parts = z.prims.map(p => bake(shape(p), p.col, vec(p.x, p.y, p.z)));
+  parts.push(bake(new THREE.PlaneGeometry(z.R * 2 + 2, z.R * 2 + 2, 60, 60).rotateX(-Math.PI / 2).translate(o, 0, 0), z.ground, vec(o, -9, 0)));
+  const cliff = new THREE.CylinderGeometry(z.R, z.R, 15, 80, 9, true).translate(0, 7.5, 0), q = cliff.attributes.position;
+  for (let i = 0; i < q.count; i++) { const a = Math.round(Math.atan2(q.getZ(i), q.getX(i)) * 40), y = q.getY(i), m = 1 + .008 * (1 + Math.sin(a * 3.7 + y * 2.3)); q.setX(i, q.getX(i) * m); q.setZ(i, q.getZ(i) * m); }
+  parts.push(bake(cliff.translate(o, 0, 0), z.wall, vec(o, 7.5, 0), true));
+  for (const l of z.lamps) if (l.r) parts.push(flat(new THREE.SphereGeometry(l.r + .16, 10, 6).scale(1, .5, 1).translate(l.x, l.y + .35, l.z), l.col.clone().lerp(rgb(0xffffe0), .6)));
+  for (let i = 0; i < 14; i++) { // far giants beyond the rim
+    const a = i * .449 + rnd() * .2, r = 42 + rnd() * 26, h = 20 + rnd() * 20;
+    parts.push(flat(mergeGeometries([new THREE.CylinderGeometry(1.2, 2, h, 8, 1), new THREE.SphereGeometry(6 + rnd() * 5, 14, 5, 0, 6.3, 0, 1.57).scale(1, .5, 1).translate(0, h / 2, 0)]).translate(o + Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r), z.far));
   }
-  // far giants beyond the rim
-  for (let i = 0; i < 14; i++) {
-    const a = i * .449 + rnd() * .2, r = 42 + rnd() * 26, h = 20 + rnd() * 20, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    const g = mergeGeometries([new THREE.CylinderGeometry(1.2, 2, h, 8, 1), new THREE.SphereGeometry(6 + rnd() * 5, 14, 5, 0, 6.3, 0, 1.57).scale(1, .5, 1).translate(0, h / 2, 0)]).toNonIndexed();
-    g.translate(x, h / 2 - 2, z); g.deleteAttribute('uv'); g.deleteAttribute('normal');
-    const c = new THREE.Color(0x6b3f86), A = new Float32Array(g.attributes.position.count * 3); for (let k = 0; k < A.length; k += 3) c.toArray(A, k);
-    g.setAttribute('color', new THREE.BufferAttribute(A, 3)); parts.push(g);
-  }
-  scene.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-  scene.fog = new THREE.Fog(0xe0708a, 14, 95);
-  const sky = new THREE.SphereGeometry(150, 32, 24), S = sky.attributes.position, A = new Float32Array(S.count * 3), v = new THREE.Vector3();
-  const lo = new THREE.Color(0xff9a6a), md = new THREE.Color(0xd4588f), hi = new THREE.Color(0x2c2063), c = new THREE.Color();
+  z.group.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  const sky = new THREE.SphereGeometry(150, 32, 24), S = sky.attributes.position, A = new Float32Array(S.count * 3), v = vec(0, 0, 0), [lo, md, hi] = z.sky.map(rgb), c = rgb(0);
   for (let i = 0; i < S.count; i++) { v.fromBufferAttribute(S, i).normalize(); const y = max(0, v.y); y < .3 ? c.lerpColors(lo, md, y / .3) : c.lerpColors(md, hi, min(1, (y - .3) / .5)); c.toArray(A, i * 3); }
   sky.setAttribute('color', new THREE.BufferAttribute(A, 3));
-  scene.add(new THREE.Mesh(sky, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
-  const sun = new THREE.Mesh(new THREE.CircleGeometry(11, 40), new THREE.MeshBasicMaterial({ color: 0xffe9b0, fog: false }));
-  sun.position.copy(SUN).multiplyScalar(140); sun.lookAt(0, 0, 0); scene.add(sun);
-  scene.add(new THREE.HemisphereLight(0xb8a8ff, 0x9a4a78, 2.2));
-  const d = new THREE.DirectionalLight(0xffc090, 2.4); d.position.copy(SUN); scene.add(d);
-  cache.clear();
+  const dome = new THREE.Mesh(sky, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); dome.position.x = o; dome.renderOrder = -2; z.group.add(dome);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(k === MON ? 8 : 11, 40), new THREE.MeshBasicMaterial({ color: z.disc, fog: false })); disc.position.copy(z.sun).multiplyScalar(140); disc.lookAt(0, 0, 0); disc.position.x += o; z.group.add(disc);
+  z.group.visible = false; scene.add(z.group); cache.clear(); buildNodes(z);
 }
 
 // ---- Perches the other creatures hop between ----
-export const nodes = [];
 export const BODY = .5; // height of a creature's middle above its perch
 export function arc(a, b, t, out) { // hop path
   const h = .4 + .14 * a.distanceTo(b) + max(0, b.y - a.y) * .35;
@@ -193,7 +227,8 @@ export function clear(a, b) {
   for (const t of [.15, .27, .4, .5, .6, .73, .85]) { arc(a, b, t, p); if (sdf(p.x, p.y, p.z) < .32) return false; }
   return true;
 }
-export function buildNodes() {
+function buildNodes(z0) {
+  const { prims, ox, R, nodes, spawn } = z0;
   const n = new THREE.Vector3(), cand = [];
   const drop = (x, z) => {
     let y = 13, free = 0;
@@ -207,7 +242,7 @@ export function buildNodes() {
     }
   };
   for (const p of prims) if (p.type !== 'box' && p.a > .6) drop(p.x + .01, p.z);
-  for (let x = -22; x <= 22; x += 2.2) for (let z = -22; z <= 22; z += 2.2) if (hyp(x, z) < RADIUS - 1.2) drop(x, z);
+  for (let x = -22; x <= 22; x += 2.2) for (let z = -22; z <= 22; z += 2.2) if (hyp(x, z) < R - 1.2) drop(x + ox, z);
   const list = [];
   for (const c of cand) if (!list.some(o => o.distanceTo(c) < .9)) list.push(c);
   const out = list.map(() => []), rev = list.map(() => []);
@@ -218,14 +253,14 @@ export function buildNodes() {
   }
   // keep only perches that can be both reached and left
   const flood = (adj) => { const s = new Set([start]), q = [start]; while (q.length) for (const k of adj[q.pop()]) if (!s.has(k)) { s.add(k); q.push(k); } return s; };
-  let start = 0, best = 1e9; list.forEach((p, i) => { const d = p.distanceTo(SPAWN); if (d < best) { best = d; start = i; } });
+  let start = 0, best = 1e9; list.forEach((p, i) => { const d = p.distanceTo(spawn); if (d < best) { best = d; start = i; } });
   const A = flood(out), B = flood(rev), id = new Map();
   list.forEach((p, i) => { if (A.has(i) && B.has(i)) { id.set(i, nodes.length); nodes.push({ p, out: [], rev: [], i }); } });
   for (const k of nodes) { k.out = out[k.i].filter(j => id.has(j)).map(j => id.get(j)); k.rev = rev[k.i].filter(j => id.has(j)).map(j => id.get(j)); }
 }
-export function nearest(p) { let b = 0, d = 1e9; nodes.forEach((n, i) => { const e = n.p.distanceToSquared(p); if (e < d) { d = e; b = i; } }); return b; }
+export function nearest(nodes, p) { let b = 0, d = 1e9; nodes.forEach((n, i) => { const e = n.p.distanceToSquared(p); if (e < d) { d = e; b = i; } }); return b; }
 /** Hop counts to (rev) or from (out) a perch. */
-export function field(from, dir) {
+export function field(nodes, from, dir) {
   const f = new Array(nodes.length).fill(99), q = [from]; f[from] = 0;
   for (let i = 0; i < q.length; i++) for (const k of nodes[q[i]][dir]) if (f[k] === 99) { f[k] = f[q[i]] + 1; q.push(k); }
   return f;

@@ -1,7 +1,7 @@
 // Fusetails: big-eared, long-armed fluffballs with a lamp on the end of the tail.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { nodes, arc, clear, field, nearest, rnd, BODY } from './world.js';
+import { arc, clear, field, nearest, rnd, BODY } from './world.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const skin = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -17,14 +17,27 @@ export function makeHand(hex, side) {
 export function makeArm(hex) { return new THREE.Mesh(paint(new THREE.CylinderGeometry(.035, .055, 1, 8, 1).rotateX(Math.PI / 2), hex), skin); }
 export function stretch(arm, a, b) { arm.position.lerpVectors(a, b, .5); arm.up.set(0, 1, .01); arm.lookAt(b); arm.scale.set(1, 1, Math.max(.01, a.distanceTo(b))); }
 
+const darkMat = new THREE.MeshLambertMaterial({ color: 0x4a2a66 }), ghostMat = new THREE.MeshLambertMaterial({ color: 0xa8d8ff, transparent: true, opacity: .35, depthWrite: false });
+export function dress(hand, arm, k) { hand.material = arm.material = k === 1 ? darkMat : k === 2 ? ghostMat : skin; hand.scale.setScalar(k === 1 ? 1.55 : 1); }
+let beast; // the Grumblemaw: a shaggy heap, mostly mouth
+function beastGeo() {
+  if (beast) return beast; const fur = 0x4a2a66, g = [paint(orb(.62, 0, .12, .05, 1, 1.02, .9), fur), paint(orb(.42, 0, -.02, -.3, 1.05, .62, .7), 0x1c0a20), paint(orb(.24, 0, -.16, -.45, 1.1, .35, .8), 0xff4f6e)];
+  const cone = (r, h, m, hex) => g.push(paint(new THREE.ConeGeometry(r, h, 6).applyMatrix4(m), hex)), up = V(0, 1, 0), qn = new THREE.Quaternion(), one = V(1, 1, 1), d = V();
+  for (let i = 0; i < 80; i++) { const y = 1 - 2 * (i + .5) / 80, a = i * 2.4, r = Math.sqrt(1 - y * y); d.set(Math.cos(a) * r, y, Math.sin(a) * r); if (d.z < -.5 && y < .5) continue; const p = V(d.x * .6, .12 + d.y * .6, .05 + d.z * .53); d.y -= .7; qn.setFromUnitVectors(up, d.normalize()); cone(.09, .26, new THREE.Matrix4().compose(p, qn, one), i % 3 ? fur : 0x6a3f8c); }
+  for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) { qn.setFromEuler(new THREE.Euler(s > 0 ? Math.PI : 0, 0, 0)); cone(.045, .15, new THREE.Matrix4().compose(V(i * .105, s * (.2 - i * i * .012) - .02, -.6 + i * i * .012), qn, one), 0xfff0d0); }
+  for (const [x, y, r] of [[-.2, .46, .1], [.02, .56, .125], [.24, .44, .085]]) { g.push(paint(orb(r, x, y, -.4), 0xd8ff5a), paint(orb(r * .45, x, y, -.4 - r * .8, .5, 1.3, .6), 0x1c0a20)); }
+  for (const s of [-1, 1]) { const c = new THREE.CatmullRomCurve3([V(s * .25, .6, 0), V(s * .5, .82, .05), V(s * .5, 1.12, 0), V(s * .3, 1.22, -.06)]); g.push(paint(new THREE.TubeGeometry(c, 10, .045, 6), 0xe8d2a8)); g.push(paint(orb(.17, s * .3, -.42, -.15, 1, .5, 1.4), 0x6a3f8c)); }
+  return beast = mergeGeometries(g);
+}
+
 const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,240,190,1)'); g.addColorStop(.3, 'rgba(255,150,60,.55)'); g.addColorStop(1, 'rgba(255,90,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 export const makeGlow = () => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
 
 const bubbleTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#fff4e0'; x.beginPath(); x.roundRect(8, 14, 112, 76, 34); x.fill(); x.beginPath(); x.moveTo(44, 84); x.lineTo(40, 118); x.lineTo(76, 86); x.fill(); x.fillStyle = '#3a1c4a'; for (const i of [38, 64, 90]) { x.beginPath(); x.arc(i, 52, 9, 0, 7); x.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
 export class Critter {
-  constructor(scene, name, hex, at) {
-    this.name = name; this.at = at; this.pos = nodes[at].p.clone(); this.from = this.pos.clone(); this.to = this.pos.clone();
+  constructor(scene, hex, nodes, at) {
+    this.nodes = nodes; this.at = at; this.pos = nodes[at].p.clone(); this.from = this.pos.clone(); this.to = this.pos.clone();
     this.t = 1; this.dur = 1; this.wait = rnd(); this.yaw = rnd() * 6; this.age = rnd() * 9; this.next = at; this.lunge = false;
     const cream = 0xffe8c8, dark = 0x2a1838, light = new THREE.Color(hex).lerp(new THREE.Color(0xffffff), .35).getHex();
     const tail = new THREE.CatmullRomCurve3([V(0, -.18, .28), V(0, -.1, .55), V(0, .25, .72), V(0, .6, .6), V(0, .72, .42)]);
@@ -42,21 +55,38 @@ export class Critter {
     this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex, fog: false })); this.bubble.scale.setScalar(.34); this.bubble.position.set(0, 1.05, 0); this.bubble.visible = false; this.root.add(this.bubble);
     this.hopId = 0; scene.add(this.root);
   }
+  /** 0 ordinary, 1 the monster, 2 a caught ghost */
+  setLook(k) {
+    if (k === this.look) return; this.look = k; if (k === 1 && !this.beast) { this.beast = new THREE.Mesh(beastGeo(), skin); this.root.add(this.beast); }
+    this.body.visible = k !== 1; if (this.beast) this.beast.visible = k === 1; this.body.material = k === 2 ? ghostMat : skin; this.bulb.visible = k === 0;
+    for (const h of this.hands) dress(h.h, h.a, k);
+  }
+  setTag(text) {
+    if (text === this.tagText) return; this.tagText = text; if (!text) { if (this.tag) this.tag.visible = false; return; }
+    if (!this.tag) { this.tagC = document.createElement('canvas'); this.tagC.width = 384; this.tagC.height = 72; this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(this.tagC), fog: false })); this.tag.material.map.colorSpace = THREE.SRGBColorSpace; this.tag.scale.set(.96, .18, 1); this.tag.position.y = .86; this.root.add(this.tag); }
+    const x = this.tagC.getContext('2d'); x.clearRect(0, 0, 384, 72); x.font = '800 44px "Trebuchet MS",system-ui,sans-serif'; x.textAlign = 'center'; const w = Math.min(380, x.measureText(text).width + 40); x.fillStyle = '#2a1c4d'; x.beginPath(); x.roundRect(192 - w / 2, 4, w, 64, 32); x.fill(); x.fillStyle = '#fff4e0'; x.fillText(text, 192, 52, 350); this.tag.material.map.needsUpdate = true; this.tag.visible = true;
+  }
+  put(i) { this.at = i; this.pos.copy(this.nodes[i].p); this.from.copy(this.pos); this.to.copy(this.pos); this.hop(this.nodes[i].p, i, 9); }
   setLit(on) { this.glow.visible = on; this.bulb.material.color.setHex(on ? 0xfff0b0 : 0x7fd8d0); this.bulb.scale.setScalar(on ? 1.5 : 1); }
   hop(to, node, speed) { this.hopId++; this.from.copy(this.pos); this.to.copy(to); this.t = 0; this.next = node; this.lunge = node < 0; this.dur = Math.max(.32, this.from.distanceTo(to) / speed); }
   /** goal: {chase:Vector3} | {flee:Vector3} | {} */
   think(goal) {
+    const nodes = this.nodes;
     if (this.lunge) { // after a pounce, drop to the closest perch
-      this.lunge = false; const i = nearest(this.pos); this.hop(nodes[i].p, i, 6); return;
+      this.lunge = false; const i = nearest(nodes, this.pos); this.hop(nodes[i].p, i, 6); return;
     }
     const n = nodes[this.at]; let best = n.out[0], score = 1e9;
     if (goal.chase) {
       if (this.pos.distanceTo(goal.chase) < 4 && goal.chase.y > BODY * .6 && clear(this.pos, goal.chase)) { this.hop(goal.chase, -1, 6.2); return; }
-      const f = field(nearest(goal.chase), 'rev');
+      const f = field(nodes, nearest(nodes, goal.chase), 'rev');
       for (const k of n.out) { const s = f[k] * 3 + nodes[k].p.distanceTo(goal.chase) * .3 + rnd(); if (s < score) { score = s; best = k; } }
-    } else if (goal.flee && this.pos.distanceTo(goal.flee) < 11) {
-      const f = field(nearest(goal.flee), 'out');
+    } else if (goal.flee && this.pos.distanceTo(goal.flee) < (goal.near ?? 11)) {
+      const f = field(nodes, nearest(nodes, goal.flee), 'out');
       for (const k of n.out) { const s = -f[k] * 2 - nodes[k].p.distanceTo(goal.flee) * .5 - Math.min(4, nodes[k].out.length) * .4 + rnd() * 3; if (s < score) { score = s; best = k; } }
+    } else if (goal.seek) {
+      if (this.pos.distanceTo(goal.seek) < 1.7) { this.wait = .6; return; }
+      const f = field(nodes, nearest(nodes, goal.seek), 'rev');
+      for (const k of n.out) { const s = f[k] * 3 + nodes[k].p.distanceTo(goal.seek) * .4 + rnd(); if (s < score) { score = s; best = k; } }
     } else best = n.out[rnd() * n.out.length | 0];
     this.hop(nodes[best].p, best, goal.chase ? 6.2 : goal.flee ? 5.6 : 4.2);
   }
@@ -78,13 +108,13 @@ export class Critter {
     if (this.t < 1) {
       this.t = Math.min(1, this.t + dt / this.dur); arc(this.from, this.to, this.t, this.pos);
       const a = Math.atan2(this.from.x - this.to.x, this.from.z - this.to.z); let d = (a - this.yaw) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; this.yaw += d * Math.min(1, dt * 12);
-      if (this.t === 1) { if (this.next >= 0) this.at = this.next; this.wait = this.lunge ? .1 : goal.chase ? .12 + rnd() * .3 : goal.flee ? .25 + rnd() * .6 : .8 + rnd() * 2.2; onLand(this); }
+      if (this.t === 1) { if (this.next >= 0) this.at = this.next; this.wait = this.lunge ? .1 : goal.chase ? .12 + (goal.rest || 0) + rnd() * .3 : goal.flee ? .25 + rnd() * .6 : .8 + rnd() * 2.2; onLand(this); }
     } else if (!frozen && (this.wait -= dt) <= 0) this.think(goal);
     const air = this.t < 1, u = this.t, breathe = Math.sin(this.age * 4) * .02;
     this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
     const sq = air ? 1 + .12 * Math.sin(u * Math.PI) : 1 + breathe - Math.max(0, .12 - Math.max(0, this.age - this.landed) * .5);
     if (!air && this.wasAir) this.landed = this.age; this.wasAir = air; this.landed ??= 0;
-    this.body.scale.set(2 - sq, sq, 2 - sq); this.body.rotation.x = air ? -.45 * Math.cos(u * Math.PI) : 0;
+    this.body.scale.set(2 - sq, sq, 2 - sq); this.body.rotation.x = air ? -.45 * Math.cos(u * Math.PI) : 0; if (this.beast) { this.beast.scale.copy(this.body.scale); this.beast.rotation.x = this.body.rotation.x * .5; }
     for (const h of this.hands) {
       if (air) t.set(h.s * .4, u < .4 ? -.4 : .15 - u * .5, u < .4 ? .35 : -.55); else t.set(h.s * .48, -.45, -.22);
       h.p.lerp(t, Math.min(1, dt * 14)); h.h.position.copy(h.p); stretchLocal(h.a, h.sh, h.p);

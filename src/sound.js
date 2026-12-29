@@ -26,5 +26,11 @@ export const sfx = {
   tick: hi => ac && tone(null, hi ? 1500 : 1000, hi ? 1400 : 950, .04, .12, 'square'),
   bell: p => ac && [660, 1320, 1985].forEach((f, i) => tone(p, f, f * .995, 1.4 - i * .3, .35 / (i + 1))),
   fizz: p => ac && (hiss(p, 2400, .9, .9), tone(p, 300, 40, .7, .6, 'sawtooth')),
+  chime: (p, i) => ac && tone(p, [523, 587, 659, 784, 880, 1047, 1175, 1319][i], [523, 587, 659, 784, 880, 1047, 1175, 1319][i] * .998, 1, .4, 'triangle'),
+  boing: p => ac && tone(p, 140, 520, .3, .4, 'triangle'),
+  door: () => ac && (tone(null, 300, 900, .35, .2), hiss(null, 1800, .3, .15)),
+  growl: p => ac && (tone(p, 95, 45, .9, .6, 'sawtooth'), hiss(p, 400, .8, .6)),
+  heart: v => ac && (tone(null, 62, 40, .12, v), tone(null, 55, 36, .14, v * .8, 'sine', .18)),
+  lamp: p => ac && [440, 660, 880].forEach((f, i) => tone(p, f, f, .5, .3, 'sine', i * .09)),
   win: () => ac && [523, 659, 784, 1047].forEach((f, i) => tone(null, f, f, .3, .2, 'triangle', i * .12)),
 };

@@ -1,22 +1,31 @@
 # Fusetail
 
-A VR-only game for headset browsers. You have no legs: swing your arms to leap and climb, and pass on the burning tail before the fuse runs out.
+A VR-only game for headset browsers. You have no legs: swing your arms to leap and climb, meet people in the hub, and walk through a doorway to play.
 
-**Play:** open https://lele-claude.github.io/fusetail/ in your headset's browser and press **Enter VR**. You need two controllers and clear space at arm's length.
+**Play:** open https://lele-claude.github.io/fusetail/ in your headset's browser. You need two controllers and clear space at arm's length.
 
-## Playing and talking with friends
+- **Enter VR** takes you to the public hub (up to 8 players in each). Your mic starts off.
+- **New room** makes a private hub with a 6-character code to share with friends.
+- **Play alone** uses no connection at all.
 
-One person presses **New room** and shares the 6-character code; up to five friends type it and press **Join**. Allow the microphone, then everyone presses **Enter VR**. Friends take the place of computer-controlled creatures, and each voice comes from where that player is.
+## Game modes
 
-- Leaving is automatic when the page closes. If the person who made the room leaves, the room ends.
-- Voices go directly between players and are not recorded by the game. Direct connections let players in a room see each other's internet (IP) address, so share codes only with people you know.
-- The free public [PeerJS](https://peerjs.com) service introduces players to each other.
+- **Fuse Tag:** one tail is a burning fuse. Slap someone to pass it on before it burns out. Everyone who isn't holding it then scores. Five rounds.
+- **Be the Monster:** touch the mask to be the monster, or ring the bell to hide from one. The monster slaps players to catch them; the others hold a hand to the five lanterns to light them all, or last 90 seconds. Four rounds, and the monster changes each time.
+
+Computer-controlled creatures fill the empty places.
 
 ## Controls
 
-- Push the ground down and back to leap. Hang off an edge and pull to climb. Press a mushroom stem from both sides to go up it.
-- Stick: turn. A or X: comfort tunnel on or off. B or Y: mute or unmute your mic.
-- Ring the bell to start a match of five rounds.
+- Push the ground down and back to leap. Hang off an edge and pull to climb. Press a stem from both sides to go up it.
+- Stick: turn. A or X: comfort tunnel. B or Y: your mic on or off.
+- Point at a player and pull the trigger to mute or unmute them. Press the stick in to mute everyone.
+
+## Safety and privacy
+
+- The public hub is open to anyone with the link, and nobody moderates it. Don't share personal details there.
+- Players connect directly to each other, so others in a room could find out your internet (IP) address. The game doesn't record voices.
+- The free public [PeerJS](https://peerjs.com) service introduces players to each other. One player's headset runs each room; in the public hub another takes over if they leave, and games in progress restart.
 
 ## Changing the game
 
@@ -27,6 +36,6 @@ npm install
 npm run build
 ```
 
-`src/player.js` holds the movement settings (gravity, jump boost, top speed). `src/world.js` is the level, `src/critter.js` the creatures, `src/main.js` the match rules, `src/net.js` rooms and voice chat.
+`src/world.js` holds the three places, `src/games.js` the rules, `src/player.js` arm movement, `src/critter.js` the creatures, `src/net.js` rooms and voice, `src/main.js` everything that joins them up.
 
 Built with [three.js](https://threejs.org) and [PeerJS](https://peerjs.com) (both MIT).
