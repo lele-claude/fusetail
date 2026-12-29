@@ -19,6 +19,10 @@ Computer-controlled creatures fill the empty places.
 
 Set them on the start page, or at the purple booth in the hub, to your right when you arrive. They are saved in that browser. Names are up to 10 letters and numbers, and a filter blocks rude words in English (it won't catch everything).
 
+## Coins and the cosmetic wall
+
+Winning a round earns 100 coins: not holding the fuse when it burns out in Fuse Tag, or in Be the Monster surviving the night, or catching everyone as the monster. You must be there from the start of the round. Spend them on hats, face items and body items at the wall in the middle of the hub. Coins can't be bought with money. Coins and items are saved in that browser only.
+
 ## Controls
 
 - Push the ground down and back to leap. Hang off an edge and pull to climb. Press a stem from both sides to go up it.
@@ -40,6 +44,6 @@ npm install
 npm run build
 ```
 
-`src/world.js` holds the hub and maps, `src/profile.js` names and colours, `src/games.js` the rules, `src/player.js` arm movement, `src/critter.js` the creatures, `src/net.js` rooms and voice, `src/main.js` everything that joins them up.
+`src/world.js` holds the hub and maps, `src/profile.js` names, colours and coins, `src/cosmetics.js` the things to wear, `src/games.js` the rules, `src/player.js` arm movement, `src/critter.js` the creatures, `src/net.js` rooms and voice, `src/main.js` everything that joins them up.
 
 Built with [three.js](https://threejs.org), [PeerJS](https://peerjs.com) and [obscenity](https://github.com/jo3-l/obscenity) (all MIT).

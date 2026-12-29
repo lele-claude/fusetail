@@ -28,6 +28,7 @@ export const sfx = {
   fizz: p => ac && (hiss(p, 2400, .9, .9), tone(p, 300, 40, .7, .6, 'sawtooth')),
   chime: (p, i) => ac && tone(p, [523, 587, 659, 784, 880, 1047, 1175, 1319][i], [523, 587, 659, 784, 880, 1047, 1175, 1319][i] * .998, 1, .4, 'triangle'),
   boing: p => ac && tone(p, 140, 520, .3, .4, 'triangle'),
+  coin: () => ac && [988, 1319, 1760].forEach((f, i) => tone(null, f, f, .22, .16, 'triangle', .5 + i * .08)),
   door: () => ac && (tone(null, 300, 900, .35, .2), hiss(null, 1800, .3, .15)),
   growl: p => ac && (tone(p, 95, 45, .9, .6, 'sawtooth'), hiss(p, 400, .8, .6)),
   heart: v => ac && (tone(null, 62, 40, .12, v), tone(null, 55, 36, .14, v * .8, 'sine', .18)),

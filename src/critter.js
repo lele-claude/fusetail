@@ -1,12 +1,11 @@
 // Fusetails: big-eared, long-armed fluffballs with a lamp on the end of the tail.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { paint, orb, wearGeo, NOTHING } from './cosmetics.js';
 import { arc, clear, field, nearest, rnd, BODY } from './world.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const skin = new THREE.MeshLambertMaterial({ vertexColors: true });
-const paint = (g, hex) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const c = new THREE.Color(hex), A = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < A.length; i += 3) c.toArray(A, i); g.setAttribute('color', new THREE.BufferAttribute(A, 3)); return g; };
-const orb = (r, x, y, z, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz).translate(x, y, z);
+export const skin = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 export function makeHand(hex, side) {
   const c = new THREE.Color(hex), dark = c.clone().multiplyScalar(.45).getHex();
@@ -49,6 +48,10 @@ function furGeo(hex) {
 }
 
 export class Critter {
+  /** w: which item is on the head, face and body, or -1 */
+  wear(w = NOTHING) {
+    this.worn ??= [null, null, null]; w.forEach((i, s) => { const m = this.worn[s]; if ((m?.userData.i ?? -1) === i) return; if (m) this.body.remove(m); this.worn[s] = null; if (i >= 0) { const n = this.worn[s] = new THREE.Mesh(wearGeo(i), skin); n.userData.i = i; n.visible = !this.look; this.body.add(n); } }); this.lift = w[0] >= 0 ? .2 : 0; if (this.tag) this.tag.position.y = .86 + this.lift; this.bubble.position.y = 1.05 + this.lift;
+  }
   recolour(hex) {
     if (hex === this.hex) return; this.hex = hex; const swap = (m, g) => { m.geometry.dispose(); m.geometry = g; };
     swap(this.body, furGeo(hex)); for (const h of this.hands) { swap(h.h, makeHand(hex, h.s).geometry); swap(h.a, makeArm(hex).geometry); }
@@ -67,12 +70,12 @@ export class Critter {
   /** 0 ordinary, 1 the monster, 2 a caught ghost */
   setLook(k) {
     if (k === this.look) return; this.look = k; if (k === 1 && !this.beast) { this.beast = new THREE.Mesh(beastGeo(), skin); this.root.add(this.beast); }
-    this.body.visible = k !== 1; if (this.beast) this.beast.visible = k === 1; this.body.material = k === 2 ? ghostMat : skin; this.bulb.visible = k === 0;
+    this.body.visible = k !== 1; if (this.beast) this.beast.visible = k === 1; this.body.material = k === 2 ? ghostMat : skin; this.bulb.visible = k === 0; this.worn?.forEach(m => m && (m.visible = !k));
     for (const h of this.hands) dress(h.h, h.a, k);
   }
   setTag(text) {
     if (text === this.tagText) return; this.tagText = text; if (!text) { if (this.tag) this.tag.visible = false; return; }
-    if (!this.tag) { this.tagC = document.createElement('canvas'); this.tagC.width = 384; this.tagC.height = 72; this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(this.tagC), fog: false })); this.tag.material.map.colorSpace = THREE.SRGBColorSpace; this.tag.scale.set(.96, .18, 1); this.tag.position.y = .86; this.root.add(this.tag); }
+    if (!this.tag) { this.tagC = document.createElement('canvas'); this.tagC.width = 384; this.tagC.height = 72; this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(this.tagC), fog: false })); this.tag.material.map.colorSpace = THREE.SRGBColorSpace; this.tag.scale.set(.96, .18, 1); this.tag.position.y = .86 + (this.lift || 0); this.root.add(this.tag); }
     const x = this.tagC.getContext('2d'); x.clearRect(0, 0, 384, 72); x.font = '800 44px "Trebuchet MS",system-ui,sans-serif'; x.textAlign = 'center'; const w = Math.min(380, x.measureText(text).width + 40); x.fillStyle = '#2a1c4d'; x.beginPath(); x.roundRect(192 - w / 2, 4, w, 64, 32); x.fill(); x.fillStyle = '#fff4e0'; x.fillText(text, 192, 52, 350); this.tag.material.map.needsUpdate = true; this.tag.visible = true;
   }
   put(i) { this.at = i; this.pos.copy(this.nodes[i].p); this.from.copy(this.pos); this.to.copy(this.pos); this.hop(this.nodes[i].p, i, 9); }

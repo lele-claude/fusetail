@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { buildPlace, Z, zoneAt, nearest, rnd, BELL, MASK, DEN, CHIMES, DRUM, BOOTH, MAPS, MAPPAD, DRESS, TAG, HUB, MON } from './world.js';
+import { buildPlace, Z, zoneAt, nearest, rnd, BELL, MASK, DEN, CHIMES, DRUM, BOOTH, MAPS, MAPPAD, DRESS, SHOP, TAG, HUB, MON } from './world.js';
 import { Player } from './player.js';
-import { Critter, makeHand, makeArm, makeGlow, stretch, dress } from './critter.js';
+import { Critter, makeHand, makeArm, makeGlow, stretch, dress, skin } from './critter.js';
 import { TagGame, MonsterGame, blank, isOut, PEOPLE, TOTAL, TAG_ROUNDS, MON_ROUNDS } from './games.js';
-import { PALETTE, NAME_MAX, goodName, goodColour, load, save } from './profile.js';
+import { PALETTE, NAME_MAX, goodName, goodColour, load, save, loadPurse, savePurse } from './profile.js';
+import { ITEMS, wearGeo, goodWear } from './cosmetics.js';
 import { Net, cleanCode, LETTERS } from './net.js';
 import { startSound, listen, sfx } from './sound.js';
 
@@ -27,7 +28,8 @@ async function boot() {
   const crit = NAMES.map((_, i) => { const n = Z[home(i)].nodes, ok = [...n.keys()].filter(k => n[k].p.distanceTo(Z[home(i)].spawn) > 6 && n[k].out.length > 3); return new Critter(scene, COLS[i], n, ok[rnd() * ok.length | 0]); });
 
   // ---- names and colours ----
-  const mine = load(), who = Array(PEOPLE).fill(null); // who[i]: { n: name, c: palette number } for friends
+  const purse = loadPurse(), mine = load(); mine.w = mine.w.map(i => purse.own.includes(i) ? i : -1);
+  const who = Array(PEOPLE).fill(null); // who[i]: { n: name, c: palette number } for friends
   const nm = i => (i === me ? mine.n : who[i]?.n) || NAMES[i], col = i => { const c = i === me ? mine.c : who[i]?.c ?? -1; return c >= 0 ? PALETTE[c] : COLS[i]; };
 
   // ---- who is where ----
@@ -54,7 +56,7 @@ async function boot() {
   const face = (s, z, x, y, d, yaw, off = .075) => { s.m.position.set(Z[z].ox + x + Math.sin(yaw) * off, y, d + Math.cos(yaw) * off); s.m.rotation.y = yaw; (z === MON ? stage : Z[z].group).add(s.m); return s; };
   const notice = (s, title, lines, bg = '#ffe8c8', ink = '#3a1c4a') => { const { x, c, tex } = s; x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height); x.fillStyle = ink; x.font = `900 76px ${F}`; x.fillText(title, 50, 100, 930); x.font = `700 42px ${F}`; lines.forEach((l, i) => x.fillText(l, 50, 185 + i * 76, 930)); tex.needsUpdate = true; };
   const wide = () => sign(2.4, 1.5, 1024);
-  notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down and back to leap.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Bounce on the red drum. Slap the chimes.', 'Stick: turn.  A or X: comfort tunnel.', 'Doorways: games. Pink booth: private rooms.']);
+  notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down and back to leap.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Win a round: 100 coins for the cosmetic wall.', 'Stick: turn.  A or X: comfort tunnel.', 'Doorways: games. Pink booth: private rooms.']);
   notice(face(wide(), HUB, 3.6, 1.3, 7.6, -.6), 'Talking and staying safe', ['B or Y: turn your mic on or off.', 'Point at a player and pull the trigger', 'to mute them. Again to unmute.', 'Press the stick in to mute everyone.', 'Purple booth: your name and colour.', 'Never share real names, ages or places.'], '#2a1c4d', '#fff4e0');
   notice(face(wide(), TAG, -2.6, 1.3, 14.9, .5), 'Fuse Tag', ['Ring the bell to start.', 'One tail is a burning fuse.', 'Is it yours? Slap someone to pass it on.', 'Holding it when it burns out: no point.', 'Everyone else gets 1 point.', 'Most points after 5 rounds wins.']);
   notice(face(wide(), MON, -2.6, 1.3, 14.9, .5), 'Be the Monster', ['Touch the mask to be the monster,', 'or ring the bell to hide from one.', 'Monster: slap everyone. 1 point each.', 'Others: hold a hand to a lantern to light it.', 'Light all 5, or last 90 seconds: 2 points.', 'Choose the map on the board to the left.'], '#1c2c4c', '#d8fff0');
@@ -111,8 +113,13 @@ async function boot() {
     map = M.map; const n = Z[spot(MON)].nodes; for (let i = 13; i < 18; i++) { const c = crit[i], ok = [...n.keys()].filter(k => n[k].p.distanceTo(Z[spot(MON)].spawn) > 6); c.nodes = n; c.put(ok[rnd() * ok.length | 0]); c.netHop = -1; }
     if (zone === MON && inVR()) { sfx.door(); go(MON); tell(MAPS[map], 4); } else if (zone === MON) show(MON);
   }
+  const played = {}, PRIZE = 100;
   function notice2() {
     if (M.map !== map) useMap();
+    for (const [z, g] of [[TAG, T], [MON, M]]) { // 100 coins for winning a round you were in from its start
+      if (zone !== z || !inVR()) played[z] = 0; else if (g.mode === 'count') played[z] = g.r;
+      else if (g.mode === 'rest' && played[z] === g.r) { played[z] = 0; if (z === TAG ? g.l !== me : g.l === 2 ? g.h === me : (g.l === 1 || g.l === 3) && g.h !== me && !isOut(g, me)) { purse.coins += PRIZE; savePurse(purse); sfx.coin(); tell('+100 coins', 4, `${purse.coins}`); } }
+    }
     const a = seen[TAG], b = seen[MON]; let dirty = false;
     if (a.h !== T.h || a.mode !== T.mode) { dirty = true; if (zone === TAG && inVR()) {
       if (T.h >= 0 && T.h !== a.h) { sfx.tag(posOf(T.h)); burst(posOf(T.h), 18, 4); if (T.h === me || a.h === me) buzz(.9, 160); }
@@ -127,9 +134,9 @@ async function boot() {
   }
 
   // ---- words ----
-  let say = '', sayT = 0; const tell = (s, t = 5) => { say = s; sayT = t; };
+  let say = '', sayT = 0, sayB = ''; const tell = (s, t = 5, b = '') => { say = s; sayT = t; sayB = b; };
   function status() {
-    if (sayT > 0) return [say, zone === HUB ? 'The hub' : ''];
+    if (sayT > 0) return [say, sayB || zone === HUB ? sayB || 'The hub' : ''];
     if (zone === HUB) { const n = folk(HUB).length; return [net.isPublic ? `Public hub ${net.code.slice(4)}` : net.role ? `Room ${net.code}` : 'Playing alone', n === 1 ? 'Just you' : `${n} here`]; }
     const g = zone === TAG ? T : M, w = Math.ceil(g.w), pts = `${g.s[me]} pts`;
     if (g.mode === 'free') { if (!g.r) return zone === TAG ? ['Ring the bell', 'to start'] : ['Mask or bell', 'to start']; const l = list(zone), m = Math.max(...l.map(i => g.s[i])), t = l.filter(i => g.s[i] === m); return [t.length > 1 ? 'Shared win' : t[0] === me ? 'You win!' : `${nm(t[0])} wins`, pts]; }
@@ -158,10 +165,10 @@ async function boot() {
   function begin(from, z, mon) { if ((z !== TAG && z !== MON) || !present(from) || whereIs(from) !== z || games[z].g.mode !== 'free') return; z === TAG ? games[TAG].start() : games[MON].start(mon ? from : -1); }
   const pickMap = (from, m) => { if (int(m, 0, MAPS.length - 1) && present(from) && whereIs(from) === MON && M.mode === 'free') M.map = m; };
   // profiles: guests tell the host theirs, the host tells everyone
-  let whoDirty = false, whoWait = 0; const read = p => p && typeof p === 'object' ? { n: goodName(p.n), c: goodColour(p.c) } : null;
-  function dressAll() { for (const i of people) if (i !== me) crit[i].recolour(col(i)); draw(); }
+  let whoDirty = false, whoWait = 0; const read = p => p && typeof p === 'object' ? { n: goodName(p.n), c: goodColour(p.c), w: goodWear(p.w) } : null;
+  function dressAll() { for (const i of people) if (i !== me) { crit[i].recolour(col(i)); crit[i].wear(who[i]?.w); } draw(); }
   function rearm() { for (const a of arms) { scene.remove(a.h, a.a); a.h.geometry.dispose(); a.a.geometry.dispose(); } arms = makeArms(); arms[0].h.add(wrist.m); myLook = 0; looks(); }
-  function myself(n, c) { mine.n = n; mine.c = c; save(mine); rearm(); if (guest()) net.cast({ t: 'me', ...mine }); else whoDirty = true; pageMe(); draw(); }
+  function myself(n, c, w = mine.w) { const dyed = c !== mine.c; mine.n = n; mine.c = c; mine.w = w; save(mine); if (dyed) rearm(); if (guest()) net.cast({ t: 'me', ...mine }); else whoDirty = true; pageMe(); draw(); }
   const noteAt = {};
   function chime(i) { if (!int(i, 0, 7)) return; if (zone === HUB && inVR()) { sfx.chime(CHIMES[i], i); burst(CHIMES[i], 3, 2); } }
   function message(from, d) { // everything here came over the network, so check it
@@ -234,7 +241,7 @@ async function boot() {
   [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'].forEach((k, i) => dkeys.push({ k, u: -.86 + i % 10 * .191, y: 1.02 - (i / 10 | 0) * .19, w: .175 })); dkeys.push({ k: 'del', label: '←', u: .286, y: .45, w: .175 }, { k: 'save', label: 'Save name', u: .67, y: .45, w: .54 });
   let nick = null, nickSay = '', shownV = ''; const double = new Critter(Z[HUB].group, col(me), Z[HUB].nodes, 0); double.pos.set(206, .5, 8.9); double.t = 1; double.yaw = 1.6;
   function drawVanity(last) {
-    const key = [nick, mine.n, mine.c, nickSay, last, me].join(); if (key === shownV) return; shownV = key; double.recolour(col(me)); double.setTag(nm(me));
+    const key = [nick, mine.n, mine.c, mine.w, nickSay, last, me].join(); if (key === shownV) return; shownV = key; double.wear(mine.w); double.recolour(col(me)); double.setTag(nm(me));
     const { x, c, tex } = vanity, S = 1056 / 1.96, X = u => (u + .98) * S, Y = y => (1.8 - y) * S; x.fillStyle = '#ffe8c8'; x.fillRect(0, 0, c.width, c.height); x.textAlign = 'center'; x.fillStyle = '#3a1c4a'; x.font = `900 104px ${F}`; x.fillText(nick === null ? nm(me) : nick + '_', 528, 120, 1000); x.font = `700 36px ${F}`; x.fillText(nickSay || 'Touch a colour. Type a nickname, not your real name.', 528, 196, 1010);
     for (const q of dkeys) { const p = q.k[0] === 'c' ? +q.k.slice(1) : -1, on = q.k === last; x.fillStyle = p >= 0 ? '#' + PALETTE[p].toString(16).padStart(6, '0') : on ? '#ffc64a' : q.w > .3 ? '#8a5be0' : '#3a1c4a'; x.beginPath(); x.roundRect(X(q.u) - q.w * S / 2, Y(q.y) - .08 * S, q.w * S, .16 * S, 18); x.fill(); if (p >= 0) { if (p === mine.c) { x.lineWidth = 10; x.strokeStyle = '#2a0f16'; x.stroke(); } } else { x.fillStyle = on ? '#2a0f16' : '#fff4e0'; x.font = `800 ${q.w > .3 ? 46 : 54}px ${F}`; x.fillText(q.label || q.k, X(q.u), Y(q.y) + 18); } }
     tex.needsUpdate = true;
@@ -247,6 +254,27 @@ async function boot() {
     else { nick ??= ''; if (nick.length < NAME_MAX) nick += k; }
   }
 
+  // the cosmetic wall: touch to try on, touch again to buy, touch what you own to wear it or take it off
+  const wall = face(sign(4, 1.96, 1600), HUB, 0, 1.02, -5, 0), skeys = ITEMS.map((_, i) => ({ k: 's' + i, u: -1.47 + i % 4 * .98, y: 1.2 - (i / 4 | 0) * .4, w: .94, r: .18 })), shown3 = [];
+  ITEMS.forEach((_, i) => { const g = wearGeo(i), m = new THREE.Mesh(g, skin), q = skeys[i]; g.computeBoundingBox(); const c = g.boundingBox.getCenter(V()), d = g.boundingBox.getSize(V()), k = Math.min(.27 / d.y, .29 / d.x), p = new THREE.Group(); m.position.copy(c).negate(); p.add(m); p.scale.setScalar(k); p.position.set(SHOP.x + q.u - .28, q.y, SHOP.z + .2); Z[HUB].group.add(p); shown3.push(p); });
+  const model = new Critter(Z[HUB].group, col(me), Z[HUB].nodes, 0); model.pos.set(202.9, .5, -4.4); model.t = 1; model.yaw = Math.PI;
+  let trying = -1, shopSay = '', shownS = '';
+  const withItem = (i, on) => { const w = [...mine.w]; w[ITEMS[i].slot] = on ? i : -1; return w; };
+  function drawShop(last) {
+    const key = [purse.coins, purse.own, mine.w, trying, shopSay, last, col(me)].join(); if (key === shownS) return; shownS = key; model.recolour(col(me)); model.wear(trying >= 0 ? withItem(trying, true) : mine.w);
+    const { x, c, tex } = wall, S = 400, X = u => (u + 2) * S, Y = y => (2 - y) * S; x.fillStyle = '#2a1c4d'; x.fillRect(0, 0, c.width, c.height); x.textAlign = 'left'; x.fillStyle = '#fff4e0'; x.font = `900 92px ${F}`; x.fillText('Cosmetic wall', 40, 104); x.font = `700 40px ${F}`; x.fillText(shopSay || 'Win a round to earn 100 coins. Touch something to try it on.', 40, 190, 1120);
+    x.fillStyle = '#ffc64a'; x.beginPath(); x.arc(1260, 76, 44, 0, 7); x.fill(); x.fillStyle = '#b87a10'; x.beginPath(); x.arc(1260, 76, 30, 0, 7); x.fill(); x.fillStyle = '#ffc64a'; x.font = `900 92px ${F}`; x.fillText(purse.coins, 1324, 108, 250);
+    ITEMS.forEach((it, i) => { const q = skeys[i], own = purse.own.includes(i), on = mine.w[it.slot] === i, l = X(q.u) - q.w * S / 2, t = Y(q.y) - 72; x.fillStyle = on ? '#3fc4b4' : own ? '#6a58b0' : '#46357c'; x.beginPath(); x.roundRect(l, t, q.w * S, 144, 22); x.fill(); if (i === trying) { x.lineWidth = 9; x.strokeStyle = '#ffc64a'; x.stroke(); }
+      x.fillStyle = on ? '#0c2430' : '#fff4e0'; x.font = `800 34px ${F}`; x.fillText(it.name, l + 172, t + 62, 196); x.fillStyle = on ? '#0c2430' : own ? '#fff4e0' : purse.coins >= it.cost ? '#ffc64a' : '#b9aedb'; x.font = `800 36px ${F}`; x.fillText(on ? 'Wearing' : own ? 'Owned' : i === trying && purse.coins >= it.cost ? `Buy: ${it.cost}` : it.cost, l + 172, t + 108, 196); }); tex.needsUpdate = true;
+  }
+  function pressShop(k) {
+    const i = +k.slice(1), it = ITEMS[i]; buzz(.4, 30); shopSay = '';
+    if (purse.own.includes(i)) { sfx.tick(true); trying = -1; const on = mine.w[it.slot] !== i; myself(mine.n, mine.c, withItem(i, on)); shopSay = on ? `You are wearing the ${it.name.toLowerCase()}.` : `You took off the ${it.name.toLowerCase()}.`; }
+    else if (trying !== i) { sfx.tick(true); trying = i; shopSay = purse.coins >= it.cost ? `Touch it again to buy it for ${it.cost} coins.` : `You need ${it.cost - purse.coins} more coins for this.`; }
+    else if (purse.coins < it.cost) shopSay = `You need ${it.cost - purse.coins} more coins for this.`;
+    else { purse.coins -= it.cost; purse.own.push(i); savePurse(purse); trying = -1; myself(mine.n, mine.c, withItem(i, true)); sfx.coin(); burst(model.pos, 30, 4); shopSay = `The ${it.name.toLowerCase()} is yours!`; }
+  }
+
   // the map board in Be the Monster
   const chart = face(sign(1.8, 1.7, 972), MON, MAPPAD.x - 400, .95, MAPPAD.z, MAPPAD.yaw), mkeys = MAPS.map((label, i) => ({ k: 'm' + i, label, u: 0, y: 1.18 - i * .36, w: 1.6, r: .16 })), TINT = ['#37406a', '#5f8fd0', '#b0703f']; let shownM = '';
   function drawChart(last) {
@@ -255,7 +283,7 @@ async function boot() {
   }
   function pressChart(k) { sfx.tick(true); buzz(.4, 30); const m = +k[1]; if (M.mode !== 'free') tell('Finish this game', 3); else if (guest()) net.cast({ t: 'map', m }); else pickMap(me, m); }
 
-  const PADS = [{ z: HUB, at: BOOTH, keys, press, draw: drawPad, last: '' }, { z: HUB, at: DRESS, keys: dkeys, press: pressVanity, draw: drawVanity, last: '' }, { z: MON, at: MAPPAD, keys: mkeys, press: pressChart, draw: drawChart, last: '' }];
+  const PADS = [{ z: HUB, at: BOOTH, keys, press, draw: drawPad, last: '' }, { z: HUB, at: DRESS, keys: dkeys, press: pressVanity, draw: drawVanity, last: '' }, { z: HUB, at: SHOP, keys: skeys, press: pressShop, draw: drawShop, last: '' }, { z: MON, at: MAPPAD, keys: mkeys, press: pressChart, draw: drawChart, last: '' }];
   function usePad({ at, keys, press }, lastKey) { // one press each time a hand arrives at a key
     let now = ''; const c = Math.cos(at.yaw), s = Math.sin(at.yaw), ax = at.x + (zone === MON ? map * 200 : 0);
     for (const h of player.hands) if (h.live) { const a = h.pos.x - ax, b = h.pos.z - at.z, out = a * s + b * c, u = a * c - b * s; if (out > 0 && out < .21) for (const q of keys) if (Math.abs(u - q.u) < q.w / 2 && Math.abs(h.pos.y - q.y) < (q.r || .085)) now = q.k; }
@@ -356,7 +384,7 @@ async function boot() {
     });
     if (zone === TAG && T.h >= 0 && Math.random() < dt * 40) { T.h !== me ? crit[T.h].bulb.getWorldPosition(heat) : heat.copy(player.hands[Math.random() * 2 | 0].pos); burst(heat, 1, 1.5); }
     if (zone === HUB) { fire.scale.setScalar(1.5 + Math.sin(time * .013) * .2 + Math.sin(time * .031) * .12); if (Math.random() < dt * 8) burst(fire.position, 1, 2); }
-    if (zone === HUB) double.update(dt, {}, true, () => {});
+    if (zone === HUB) { for (const c of [double, model]) c.update(dt, {}, true, () => {}); shown3.forEach((p, i) => p.rotation.y = Math.PI + Math.sin(time * .0012 + i) * .45); if (!vr) { drawShop(''); drawVanity(''); drawPad(''); } }
     lanterns.forEach(({ m, g }, k) => { const v = M.lamps[k]; m.material.color.setHex(v >= 1 ? 0xfff2b0 : 0x5a86c8).lerp(heatC, v >= 1 ? 0 : v); m.rotation.y = time * .001; g.visible = v > 0; g.scale.setScalar(.3 + v * 2.6); });
     mask.visible = M.mode === 'free'; mask.position.y = MASK.y + Math.sin(time * .002) * .04; veils.forEach((v, i) => v.material.opacity = .55 + .15 * Math.sin(time * .002 + i));
     for (let i = 0; i < N; i++) if (life[i] > 0) { life[i] -= dt; sv[i].y -= 4 * dt; sp[i * 3] += sv[i].x * dt; sp[i * 3 + 1] = life[i] > 0 ? sp[i * 3 + 1] + sv[i].y * dt : -99; sp[i * 3 + 2] += sv[i].z * dt; } sg.attributes.position.needsUpdate = true;
@@ -386,6 +414,6 @@ async function boot() {
     btns.forEach(b => b.disabled = false);
   }
   $('enter').onclick = () => enter(false); $('solo').onclick = () => enter(true);
-  if (location.hash === '#debug') window.fusetail = { keys, BOOTH, T, M, games, player, crit, friends, net, renderer, go, begin, list, folk, me: () => me, zone: () => zone, Z, LANTERNS: Z[MON].lanterns, MASK, nm, col, mine, dkeys, mkeys, DRESS, MAPPAD, map: () => map, arms: () => arms };
+  if (location.hash === '#debug') window.fusetail = { keys, BOOTH, T, M, games, player, crit, friends, net, renderer, go, begin, list, folk, me: () => me, zone: () => zone, Z, LANTERNS: Z[MON].lanterns, MASK, nm, col, mine, dkeys, mkeys, skeys, SHOP, purse, DRESS, MAPPAD, map: () => map, arms: () => arms };
 }
 size(); setTimeout(boot, 30);

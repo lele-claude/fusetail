@@ -15,7 +15,7 @@ export const Z = [
 ];
 Z.forEach(z => z.sun.normalize());
 export const zoneAt = x => max(0, min(4, Math.round(x / 200)));
-export const MAPS = ['Lantern Hollow', 'Shiver Bay', 'The Big Attic'], MAPPAD = { x: 394.7, z: 17.6, yaw: 1.5 }, DRESS = { x: 205.8, z: 10.9, yaw: -1.6 };
+export const MAPS = ['Lantern Hollow', 'Shiver Bay', 'The Big Attic'], MAPPAD = { x: 394.7, z: 17.6, yaw: 1.5 }, DRESS = { x: 205.8, z: 10.9, yaw: -1.6 }, SHOP = { x: 200, z: -5, yaw: 0 };
 export const BELL = vec(.8, 1.15, 16), MASK = vec(399.4, 1.25, 15.4), DEN = vec(400, 1.1, -19);
 export const BOOTH = { x: 193.4, z: 9.6, yaw: 1.36 }; // where private rooms are made
 export const CHIMES = [], DRUM = vec(200, .7, 0);
@@ -101,6 +101,7 @@ for (let i = 0; i < 7; i++) { const a = i * .898; mush(-11 + Math.cos(a) * 2.6, 
 cyl(-11, .1, 5, .8, .1, .05, ROCK); cur.lamps.push({ x: 189, y: .2, z: 5, r: .3, col: rgb(0xff8a3a), power: 5 });
 for (let i = 0; i < 8; i++) { // slap these to play a tune
   const a = -1.1 + i * .34, x = 7 + Math.cos(a) * 5, z = 4 + Math.sin(a) * 5, h = 1.5 - i * .1; cyl(x, h / 2, z, .22, h / 2, .08, CAPS[i % 5]); CHIMES.push(vec(x + 200, h / 2, z)); }
+box(0, 1.02, -5, 2.08, 1.02, .06, WOOD); // the cosmetic wall
 ball(-6, -2.6, 15.5, 4, 0x4fae8c); ball(8, -3, 14.5, 4.4, 0x4fae8c);
 
 // ==== Be the Monster: three maps, all with the same starting corner ====
