@@ -5,6 +5,7 @@ import { startSound, audio } from './sound.js';
 
 export const SLOTS = 8;
 const PREFIX = 'fusetail-v3-', LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export { LETTERS };
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => LETTERS[b % LETTERS.length]).join('');
 export const cleanCode = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 
@@ -20,6 +21,7 @@ export class Net {
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       this.source = ac.createMediaStreamSource(this.mic); this.source.connect(this.gain);
     } catch { this.mic = null; } // no microphone: a silent line still lets this player listen
+    this.setMuted(this.muted);
   }
   get micState() { return !this.mic ? 'none' : this.muted ? 'off' : 'on'; }
   setMuted(m) { this.muted = m; this.mic?.getTracks().forEach(t => t.enabled = !m); if (this.gain) this.gain.gain.value = m ? 0 : 1; }

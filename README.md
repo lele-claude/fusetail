@@ -5,7 +5,7 @@ A VR-only game for headset browsers. You have no legs: swing your arms to leap a
 **Play:** open https://lele-claude.github.io/fusetail/ in your headset's browser. You need two controllers and clear space at arm's length.
 
 - **Enter VR** takes you to the public hub (up to 8 players in each). Your mic starts off.
-- **New room** makes a private hub with a 6-character code to share with friends.
+- **Make private room** makes a private hub with a 6-character code to share with friends. You can also make or join one inside VR at the pink booth in the hub, to your left when you arrive.
 - **Play alone** uses no connection at all.
 
 ## Game modes

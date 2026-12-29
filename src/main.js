@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { buildPlace, Z, zoneAt, nearest, rnd, BELLS, MASK, DEN, LANTERNS, CHIMES, DRUM, TAG, HUB, MON } from './world.js';
+import { buildPlace, Z, zoneAt, nearest, rnd, BELLS, MASK, DEN, LANTERNS, CHIMES, DRUM, BOOTH, TAG, HUB, MON } from './world.js';
 import { Player } from './player.js';
 import { Critter, makeHand, makeArm, makeGlow, stretch, dress } from './critter.js';
 import { TagGame, MonsterGame, blank, isOut, PEOPLE, TOTAL, TAG_ROUNDS, MON_ROUNDS } from './games.js';
-import { Net, cleanCode } from './net.js';
+import { Net, cleanCode, LETTERS } from './net.js';
 import { startSound, listen, sfx } from './sound.js';
 
 const NAMES = ['Sunny', 'Pip', 'Bramble', 'Tuck', 'Nimbus', 'Fig', 'Moss', 'Dot', 'Waffle', 'Button', 'Clover', 'Pickle', 'Socks', 'Noodle', 'Turnip', 'Biscuit', 'Pebble', 'Marble', 'Crumb', 'Tater', 'Wisp'];
@@ -47,7 +47,7 @@ async function boot() {
   const face = (s, z, x, y, d, yaw, off = .075) => { s.m.position.set(Z[z].ox + x + Math.sin(yaw) * off, y, d + Math.cos(yaw) * off); s.m.rotation.y = yaw; Z[z].group.add(s.m); return s; };
   const notice = (s, title, lines, bg = '#ffe8c8', ink = '#3a1c4a') => { const { x, c, tex } = s; x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height); x.fillStyle = ink; x.font = `900 76px ${F}`; x.fillText(title, 50, 100, 930); x.font = `700 42px ${F}`; lines.forEach((l, i) => x.fillText(l, 50, 185 + i * 76, 930)); tex.needsUpdate = true; };
   const wide = () => sign(2.4, 1.5, 1024);
-  notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down and back to leap.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Bounce on the red drum. Slap the chimes.', 'Stick: turn.  A or X: comfort tunnel.', 'Go through a doorway to play a game.']);
+  notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down and back to leap.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Bounce on the red drum. Slap the chimes.', 'Stick: turn.  A or X: comfort tunnel.', 'Doorways: games. Pink booth: private rooms.']);
   notice(face(wide(), HUB, 3.6, 1.3, 7.6, -.6), 'Talking and staying safe', ['B or Y: turn your mic on or off.', 'Point at a player and pull the trigger', 'to mute them. Again to unmute.', 'Press the stick in to mute everyone.', 'Never share your real name, age,', 'school, address or passwords.'], '#2a1c4d', '#fff4e0');
   notice(face(wide(), TAG, -2.6, 1.3, 14.9, .5), 'Fuse Tag', ['Ring the bell to start.', 'One tail is a burning fuse.', 'Is it yours? Slap someone to pass it on.', 'Holding it when it burns out: no point.', 'Everyone else gets 1 point.', 'Most points after 5 rounds wins.']);
   notice(face(wide(), MON, -2.6, 1.3, 14.9, .5), 'Be the Monster', ['Touch the mask to be the monster,', 'or ring the bell to hide from one.', 'Monster: slap everyone. 1 point each.', 'Others: hold a hand to a lantern to light it.', 'Light all 5, or last 90 seconds.', 'Not caught: 2 points. 4 rounds.'], '#1c2c4c', '#d8fff0');
@@ -86,7 +86,7 @@ async function boot() {
     hemi.color.setHex(q.amb).lerp(new THREE.Color(0xffffff), .3); hemi.groundColor.setHex(q.bounce); hemi.intensity = q.hemi; sunLight.color.setHex(q.sunCol); sunLight.intensity = q.dir; sunLight.position.copy(q.sun).add(sunLight.target.position); draw();
   }
   function go(z, at) { // always arrive facing into the place
-    player.locked = false; if (inVR()) { player.rig.rotation.y -= yawOnly.y; yawOnly.y = 0; } player.home.copy(at || Z[z].spawn); if (!at) player.home.x += [0, -1.1, 1.1, -2.2, 2.2, -3.3, 3.3, 0][me]; player.spawn(); show(z);
+    player.locked = false; if (inVR()) { player.rig.rotation.y -= yawOnly.y; yawOnly.y = 0; } player.home.copy(at || Z[z].spawn); if (!at) player.home.x += (Math.random() - .5) * 6; player.spawn(); show(z);
   }
 
   // ---- noticing changes: the same looks and sounds for hosts and guests ----
@@ -173,12 +173,43 @@ async function boot() {
   }
   function joined() { takePlace(net.slot); roster(net.ids); }
   let leaving = false;
-  function left(why, pub, hub) { takePlace(0); roster([]); $('talk').textContent = why; if (pub && inVR() && !leaving) { tell('Finding a new hub'); setTimeout(() => publicHub(hub), 300 + Math.random() * 1500); } }
+  function left(why, pub, hub) { takePlace(0); roster([]); $('talk').textContent = why; if (!pub) { net.closeMic(); wants = 'alone'; if (inVR()) { padSay = 'The private room closed. You are on your own now.'; tell('Room closed', 6); } } if (pub && inVR() && !leaving) { tell('Finding a new hub'); setTimeout(() => publicHub(hub), 300 + Math.random() * 1500); } }
   let searching = false;
   async function publicHub(from = 1) {
-    if (searching || net.role) return; searching = true; tell('Finding the hub', 60);
+    if (searching || busy || net.role) return; searching = true; tell('Finding the hub', 60);
     try { await net.findHub(from || 1); tell(net.muted && net.mic ? 'B or Y to talk' : 'You are in', 6); } catch (e) { if (e.message !== 'stopped') tell('Offline: alone', 8); }
-    searching = false; if (!inVR()) { net.leave(); takePlace(0); roster([]); }
+    searching = false; if (!inVR() && wants !== 'private') { net.leave(); takePlace(0); roster([]); }
+  }
+
+  // ---- the booth: private rooms without leaving VR ----
+  const pad = face(sign(1.9, 1.7, 1024), HUB, BOOTH.x - 200, .95, BOOTH.z, BOOTH.yaw), keys = [];
+  [...LETTERS].forEach((k, i) => keys.push({ k, u: -.77 + i % 8 * .22, y: .92 - (i / 8 | 0) * .19, w: .2 })); keys.push({ k: 'del', label: '←', u: .77, y: .35, w: .2 });
+  [['make', 'Make room'], ['join', 'Join code'], ['public', 'Public hub']].forEach(([k, label], i) => keys.push({ k, label, u: -.6 + i * .6, y: 1.15, w: .56 }));
+  let typed = '', padSay = '', busy = false, lastKey = '', shownPad = '', wants = 'alone'; // wants: alone, public or private
+  function drawPad() {
+    const priv = net.role && !net.isPublic, big = priv ? net.code : typed.padEnd(6, '·'), small = busy ? 'Connecting…' : padSay || (priv ? `Your private room. Tell friends this code. ${net.count} of 8 here.` : 'Make a private room, or type a friend’s code.'), key = [big, small, lastKey].join(); if (key === shownPad) return; shownPad = key;
+    const { x, c, tex } = pad, S = 1024 / 1.9, X = u => (u + .95) * S, Y = y => (1.8 - y) * S; x.fillStyle = '#ffe8c8'; x.fillRect(0, 0, c.width, c.height); x.textAlign = 'center'; x.fillStyle = '#3a1c4a'; x.font = `900 120px ${F}`; x.fillText(big.split('').join(' '), 512, 130, 960); x.font = `700 36px ${F}`; x.fillText(small, 512, 212, 980);
+    for (const q of keys) { const act = q.w > .3; x.fillStyle = q.k === lastKey ? '#ffc64a' : act ? '#f2477c' : '#3a1c4a'; x.beginPath(); x.roundRect(X(q.u) - q.w * S / 2, Y(q.y) - .08 * S, q.w * S, .16 * S, 18); x.fill(); x.fillStyle = q.k === lastKey || act ? '#2a0f16' : '#fff4e0'; x.font = `800 ${act ? 46 : 60}px ${F}`; x.fillText(q.label || q.k, X(q.u), Y(q.y) + (act ? 16 : 21)); }
+    tex.needsUpdate = true;
+  }
+  async function change(act, want) { // leave wherever we are, then go somewhere else
+    if (busy) return; busy = true; padSay = ''; wants = want; net.search = null; while (searching) await wait(50);
+    if (net.role) net.leave(); takePlace(0); roster([]); net.setMuted(true); // arriving anywhere from the booth starts with the mic off
+    try { await act(); typed = ''; tell(net.mic ? 'B or Y to talk' : 'You are in', 6); }
+    catch (e) { wants = 'alone'; padSay = e.type === 'peer-unavailable' ? 'No room has that code. Check it and try again.' : e.message === 'full' ? 'That room is full.' : 'Could not connect. Try again.'; tell('Not connected', 5); }
+    busy = false; if (!inVR() && !(net.role && !net.isPublic)) { net.leave(); net.closeMic(); takePlace(0); roster([]); }
+  }
+  function press(k) {
+    if (busy) return; sfx.tick(true); buzz(.4, 30); padSay = '';
+    if (k === 'make') change(() => net.host(), 'private');
+    else if (k === 'join') { if (typed.length < 6) padSay = 'Codes have 6 letters or numbers.'; else if (typed === net.code) padSay = 'You are already in that room.'; else { const c = typed; change(() => net.join(c), 'private'); } }
+    else if (k === 'public') { if (net.isPublic) padSay = 'You are already in the public hub.'; else change(() => net.findHub(), 'public'); }
+    else if (k === 'del') typed = typed.slice(0, -1); else if (typed.length < 6 && !(net.role && !net.isPublic)) typed += k;
+  }
+  function usePad() { // one press each time a hand arrives at a key
+    let now = ''; const c = Math.cos(BOOTH.yaw), s = Math.sin(BOOTH.yaw);
+    for (const h of player.hands) if (h.live) { const a = h.pos.x - BOOTH.x, b = h.pos.z - BOOTH.z, out = a * s + b * c, u = a * c - b * s; if (out > 0 && out < .21) for (const q of keys) if (Math.abs(u - q.u) < q.w / 2 && Math.abs(h.pos.y - q.y) < .085) now = q.k; }
+    if (now && now !== lastKey) press(now); lastKey = now; drawPad();
   }
 
   // ---- page around the game ----
@@ -242,6 +273,7 @@ async function boot() {
     else if (ringWait <= 0 && zone === MON && M.mode === 'free' && near(MASK, .3)) { sfx.growl(MASK); start(true); }
     if (doorWait <= 0) for (const d of Z[zone].doors) { const a = player.head.x - d.x, b = player.head.z - d.z, c = Math.cos(d.yaw), s = Math.sin(d.yaw); if (Math.abs(a * c - b * s) < 1.05 && Math.abs(a * s + b * c) < .35 && player.head.y < 2.7) { doorWait = 1; sfx.door(); go(d.to); looks(); break; } }
     if (zone === HUB && player.vel.y < .5 && Math.hypot(player.head.x - DRUM.x, player.head.z - DRUM.z) < 2 && player.head.y < DRUM.y + .62) { player.letGo(); player.vel.y = 8.5; sfx.boing(DRUM); buzz(.6, 80); }
+    if (zone === HUB) usePad();
     const G = games[zone];
     if (G && G.g.mode === 'round') {
       if (G.g.h === me && hitWait <= 0) for (const i of list(zone)) if (i !== me && !(zone === MON && isOut(M, i)) && near(posOf(i), zone === MON ? .62 : .52)) { hitWait = .25; guest() ? net.cast({ t: 'hit', i }) : G.hit(me, i); break; }
@@ -286,17 +318,17 @@ async function boot() {
   };
   xr?.addEventListener?.('devicechange', check); check();
   async function enter(alone) {
-    startSound(); const btns = [$('enter'), $('solo')]; btns.forEach(b => b.disabled = true); const pub = !alone && !net.role;
+    startSound(); const btns = [$('enter'), $('solo')]; btns.forEach(b => b.disabled = true); const pub = !alone && !net.role; wants = pub ? 'public' : net.role ? 'private' : 'alone';
     if (pub) { await net.openMic(); net.setMuted(true); }
     try {
       const s = await xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); let napping = 0; leaving = false;
-      s.addEventListener('visibilitychange', () => { clearTimeout(napping); if (!pub) return; if (s.visibilityState === 'hidden') napping = setTimeout(() => { if (net.role === 'host') { net.leave(); takePlace(0); roster([]); } }, 8000); else if (!net.role) publicHub(); }); // a host who takes the headset off hands the hub on
-      s.addEventListener('end', () => { leaving = true; clearTimeout(napping); arms.forEach(a => { a.h.visible = a.a.visible = false; }); tunnel.visible = false; player.locked = false; net.search = null; if (pub) { net.leave(); net.closeMic(); takePlace(0); roster([]); } camera.fov = 60; setTimeout(size, 50); });
+      s.addEventListener('visibilitychange', () => { clearTimeout(napping); if (wants !== 'public') return; if (s.visibilityState === 'hidden') napping = setTimeout(() => { if (net.role === 'host' && net.isPublic) { net.leave(); takePlace(0); roster([]); } }, 8000); else if (!net.role) publicHub(); }); // a host who takes the headset off hands the hub on
+      s.addEventListener('end', () => { leaving = true; clearTimeout(napping); arms.forEach(a => { a.h.visible = a.a.visible = false; }); tunnel.visible = false; player.locked = false; net.search = null; if (!net.role || net.isPublic) { net.leave(); net.closeMic(); takePlace(0); roster([]); } camera.fov = 60; setTimeout(size, 50); });
       player.placed = false; await renderer.xr.setSession(s); renderer.xr.setFoveation(1); if (pub) publicHub();
     } catch (e) { if (pub) net.closeMic(); note.textContent = e.name === 'SecurityError' || e.name === 'NotAllowedError' ? 'Ready. Press Enter VR once more.' : `VR did not start: ${e.message}`; }
     btns.forEach(b => b.disabled = false);
   }
   $('enter').onclick = () => enter(false); $('solo').onclick = () => enter(true);
-  if (location.hash === '#debug') window.fusetail = { T, M, games, player, crit, friends, net, renderer, go, begin, list, folk, me: () => me, zone: () => zone, Z, LANTERNS, MASK };
+  if (location.hash === '#debug') window.fusetail = { keys, BOOTH, T, M, games, player, crit, friends, net, renderer, go, begin, list, folk, me: () => me, zone: () => zone, Z, LANTERNS, MASK };
 }
 size(); setTimeout(boot, 30);

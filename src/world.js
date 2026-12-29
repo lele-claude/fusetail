@@ -13,6 +13,7 @@ export const Z = [
 Z.forEach(z => z.sun.normalize());
 export const zoneAt = x => x > 300 ? 2 : x > 100 ? 1 : 0;
 export const BELLS = [vec(.8, 1.15, 16), null, vec(401, 1.15, 16)], MASK = vec(399.4, 1.25, 15.4), DEN = vec(400, 1.1, -19);
+export const BOOTH = { x: 193.4, z: 9.6, yaw: 1.36 }; // where private rooms are made
 export const LANTERNS = [], CHIMES = [], DRUM = vec(200, .7, 0);
 let cur = Z[0];
 let seed = 7;
@@ -88,7 +89,7 @@ start(.8);
 cur = Z[HUB];
 cyl(0, .35, 0, 2.1, .35, .2, CAPS[0]); cyl(0, .12, 0, 2.6, .12, .05, STEM);
 door(-6.5, -6.5, .72, TAG, 0xff6b4a, 'Fuse Tag'); door(6.5, -6.5, -.72, MON, 0x5b4a9c, 'Be the Monster');
-board(-3.6, 7.6, 1.25, .6); board(3.6, 7.6, 1.25, -.6);
+board(-3.6, 7.6, 1.25, .6); box(-6.6, .95, 9.6, 1, .9, .06, 0xf2477c, [0, BOOTH.yaw, 0]); board(3.6, 7.6, 1.25, -.6);
 cyl(0, 4.4, -13, 1.2, 4.4, .1, WOOD); cyl(0, 9, -13, 4.6, .4, .35, 0x3fae7c); cyl(1.5, 10.6, -13.6, 2.6, .5, .45, 0x57c08a);
 for (let i = 0; i < 9; i++) { const a = i * .9 + 1.2; cyl(Math.cos(a) * 2.2, .9 + i * .88, -13 + Math.sin(a) * 2.2, .85, .14, .1, CAPS[i % 5]); }
 for (const s of [-1, 1]) { mush(s * 9.5, -12.5, 5.6, 2.2, s < 0 ? 2 : 3, true); log(s * 1, 7, -13, s * 8.6, 5.4, -12.6, .3); mush(s * 13, -8.6, 3.6, 1.6, 1); mush(s * 15, -4.6, 1.9, 1.4, 4); }
