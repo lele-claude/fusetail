@@ -15,7 +15,7 @@ export const Z = [
 ];
 Z.forEach(z => z.sun.normalize());
 export const zoneAt = x => max(0, min(4, Math.round(x / 200)));
-export const MAPS = ['Lantern Hollow', 'Shiver Bay', 'The Big Attic'], MAPPAD = { x: 394.7, z: 17.6, yaw: 1.5 }, DRESS = { x: 205.8, z: 10.9, yaw: -1.6 }, SHOP = { x: 200, z: -5, yaw: 0 };
+export const MAPS = ['Lantern Hollow', 'Shiver Bay', 'The Big Attic'], MAPPAD = { x: 394.7, z: 17.6, yaw: 1.5 }, KINDPAD = { x: 405.3, z: 17.6, yaw: -1.5 }, DRESS = { x: 205.8, z: 10.9, yaw: -1.6 }, SHOP = { x: 200, z: -5, yaw: 0 };
 export const BELL = vec(.8, 1.15, 16), MASK = vec(399.4, 1.25, 15.4), DEN = vec(400, 1.1, -19);
 export const BOOTH = { x: 193.4, z: 9.6, yaw: 1.36 }; // where private rooms are made
 export const CHIMES = [], DRUM = vec(200, .7, 0);
@@ -117,7 +117,7 @@ function scatter(count, make) {
     make(x, z, n++);
   }
 }
-function corner(stone) { start(.8); cyl(-.6, .5, 15.4, .3, .5, .08, stone); box(-5.3, .95, 17.6, .95, .9, .06, WOOD, [0, MAPPAD.yaw, 0]); }
+function corner(stone) { start(.8); cyl(-.6, .5, 15.4, .3, .5, .08, stone); box(-5.3, .95, 17.6, .95, .9, .06, WOOD, [0, MAPPAD.yaw, 0]); box(5.3, .95, 17.6, 1, .9, .06, WOOD, [0, KINDPAD.yaw, 0]); }
 
 // Lantern Hollow: a mossy hollow at night
 cur = Z[MON]; corner(ROCK);
@@ -295,6 +295,8 @@ function buildNodes(z0) {
   for (const k of nodes) { k.out = out[k.i].filter(j => id.has(j)).map(j => id.get(j)); k.rev = rev[k.i].filter(j => id.has(j)).map(j => id.get(j)); }
 }
 export function nearest(nodes, p) { let b = 0, d = 1e9; nodes.forEach((n, i) => { const e = n.p.distanceToSquared(p); if (e < d) { d = e; b = i; } }); return b; }
+/** The surface straight below a point. */
+export function ground(p) { let y = p.y; for (let i = 0; i < 60; i++) { const d = sdf(p.x, y, p.z); if (d < .02) break; y -= d; } return new THREE.Vector3(p.x, y, p.z); }
 /** Hop counts to (rev) or from (out) a perch. */
 export function field(nodes, from, dir) {
   const f = new Array(nodes.length).fill(99), q = [from]; f[from] = 0;

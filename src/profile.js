@@ -1,4 +1,5 @@
 // The name and colour each player picks. Names from other players pass through the same checks.
+import { KINDS } from './monsters.js';
 import { ITEMS, goodWear } from './cosmetics.js';
 import { RegExpMatcher, englishDataset, englishRecommendedTransformers } from 'obscenity';
 
@@ -9,7 +10,8 @@ export const tidy = s => String(s ?? '').replace(/[^A-Za-z0-9]/g, '').slice(0, N
 /** A tidy name, or '' if it is empty or rude. */
 export function goodName(s) { const n = tidy(s); return n && !rude.hasMatch(n) && !rude.hasMatch(n.replace(/\d/g, '')) ? n[0].toUpperCase() + n.slice(1).toLowerCase() : ''; }
 export const goodColour = c => Number.isInteger(c) && c >= 0 && c < PALETTE.length ? c : -1;
-export function load() { try { const p = JSON.parse(localStorage.getItem('fusetail-me')) || {}; return { n: goodName(p.n), c: goodColour(p.c), w: goodWear(p.w) }; } catch { return { n: '', c: -1, w: goodWear() }; } }
+export const goodKind = m => Number.isInteger(m) && KINDS[m] ? m : 0; // which monster they like to be
+export function load() { try { const p = JSON.parse(localStorage.getItem('fusetail-me')) || {}; return { n: goodName(p.n), c: goodColour(p.c), w: goodWear(p.w), m: goodKind(p.m) }; } catch { return { n: '', c: -1, w: goodWear(), m: 0 }; } }
 export function save(p) { try { localStorage.setItem('fusetail-me', JSON.stringify(p)); } catch {} }
 
 // Coins are only ever earned by playing, and live in this browser.

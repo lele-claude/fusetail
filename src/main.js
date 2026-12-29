@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { buildPlace, Z, zoneAt, nearest, rnd, BELL, MASK, DEN, CHIMES, DRUM, BOOTH, MAPS, MAPPAD, DRESS, SHOP, TAG, HUB, MON } from './world.js';
+import { buildPlace, Z, zoneAt, nearest, rnd, BELL, MASK, DEN, CHIMES, DRUM, BOOTH, MAPS, MAPPAD, KINDPAD, DRESS, SHOP, TAG, HUB, MON } from './world.js';
 import { Player, BOOST, TOP_SPEED } from './player.js';
 import { Critter, makeHand, makeArm, makeGlow, stretch, dress, skin } from './critter.js';
-import { TagGame, MonsterGame, blank, isOut, PEOPLE, TOTAL, TAG_ROUNDS, MON_ROUNDS } from './games.js';
-import { PALETTE, NAME_MAX, goodName, goodColour, load, save, loadPurse, savePurse } from './profile.js';
+import { KINDS, POUNCE, GOO, VANISH, QUAKE, beastGeo } from './monsters.js';
+import { inGoo, PUDDLE, SHAKE, TagGame, MonsterGame, blank, isOut, PEOPLE, TOTAL, TAG_ROUNDS, MON_ROUNDS } from './games.js';
+import { PALETTE, NAME_MAX, goodName, goodColour, goodKind, load, save, loadPurse, savePurse } from './profile.js';
 import { ITEMS, wearGeo, goodWear } from './cosmetics.js';
 import { Net, cleanCode, LETTERS } from './net.js';
 import { startSound, listen, sfx } from './sound.js';
@@ -42,7 +43,7 @@ async function boot() {
   const name = i => i === me ? 'You' : nm(i);
   const touch = (i, p, r) => i === me ? player.hands.some(h => h.live && h.pos.distanceTo(p) < r) : !!friends[i]?.pose && [7, 14].some(o => { const a = friends[i].pose; return Math.hypot(a[o] - p.x, a[o + 1] - p.y, a[o + 2] - p.z) < r + .1; });
   const place = (i, den) => { const q = Z[spot(MON)], n = q.nodes, at = den ? den0() : q.spawn.clone().add(V((i % 5 - 2) * 2, 0, -3)); crit[i].put(nearest(n, at)); };
-  const env = z => ({ list: () => list(z), isBot, pos: posOf, touch, place, lanterns: () => Z[spot(MON)].lanterns });
+  const env = z => ({ list: () => list(z), isBot, pos: posOf, touch, place, kind: i => isBot(i) ? rnd() * KINDS.length | 0 : (i === me ? mine.m : who[i]?.m) || 0, daze: (i, s) => crit[i].wait = Math.max(crit[i].wait, s), lanterns: () => Z[spot(MON)].lanterns });
   const games = { [TAG]: new TagGame(env(TAG)), [MON]: new MonsterGame(env(MON)) }, T = games[TAG].g, M = games[MON].g;
   let map = 0; const spot = z => z === MON ? MON + map : z, shift = p => p.clone().setX(p.x + map * 200), den0 = () => shift(DEN), stage = new THREE.Group(); scene.add(stage); // stage: the props every monster map shares
 
@@ -59,7 +60,7 @@ async function boot() {
   notice(face(wide(), HUB, -3.6, 1.3, 7.6, .6), 'Move with your arms', ['Push the ground down hard to jump, back to run.', 'Hang off an edge and pull to climb.', 'Press a stem from both sides to go up it.', 'Win a round: 100 coins for the cosmetic wall.', 'Stick: turn.  A or X: comfort tunnel.', 'Doorways: games. Pink booth: private rooms.']);
   notice(face(wide(), HUB, 3.6, 1.3, 7.6, -.6), 'Talking and staying safe', ['B or Y: turn your mic on or off.', 'Point at a player and pull the trigger', 'to mute them. Again to unmute.', 'Press the stick in to mute everyone.', 'Purple booth: your name and colour.', 'Never share real names, ages or places.'], '#2a1c4d', '#fff4e0');
   notice(face(wide(), TAG, -2.6, 1.3, 14.9, .5), 'Fuse Tag', ['Ring the bell to start.', 'One tail is a burning fuse.', 'Is it yours? Slap someone to pass it on.', 'Holding it when it burns out: no point.', 'Everyone else gets 1 point.', 'Most points after 5 rounds wins.']);
-  notice(face(wide(), MON, -2.6, 1.3, 14.9, .5), 'Be the Monster', ['Touch the mask to be the monster,', 'or ring the bell to hide from one.', 'Monster: slap everyone. 1 point each.', 'Others: hold a hand to a lantern to light it.', 'Light all 5, or last 90 seconds: 2 points.', 'Choose the map on the board to the left.'], '#1c2c4c', '#d8fff0');
+  notice(face(wide(), MON, -2.6, 1.3, 14.9, .5), 'Be the Monster', ['Touch the mask to be the monster,', 'or ring the bell to hide from one.', 'Monster: slap everyone. Trigger: your power.', 'Others: hold a hand to a lantern to light it.', 'Light all 5, or last 90 seconds: 2 points.', 'Left board: map. Right board: your monster.'], '#1c2c4c', '#d8fff0');
   const boards = { [TAG]: face(sign(2, 1.5, 860), TAG, 4, 1.3, 14.7, -.5), [MON]: face(sign(2, 1.5, 860), MON, 4, 1.3, 14.7, -.5) }, wrist = sign(.17, .085, 256);
   const veils = [];
   for (const z of Z) for (const d of z.doors) {
@@ -103,15 +104,23 @@ async function boot() {
   const sources = [null, null], buzz = (s, ms) => sources.forEach(q => { try { q?.gamepad?.hapticActuators?.[0]?.pulse(s, ms)?.catch?.(() => {}); } catch {} });
   const seen = { [TAG]: blank(), [MON]: blank() };
   const copy = g => ({ ...g, s: [...g.s], lamps: [...g.lamps] });
+  const gone = () => M.k === VANISH && M.a > 0;
   function looks() {
-    for (const i of everyone) { const z = whereIs(i); crit[i].setLit(z === TAG && T.h === i); crit[i].setLook(z !== MON ? 0 : M.h === i ? 1 : isOut(M, i) ? 2 : 0); }
-    const k = zone !== MON ? 0 : M.h === me ? 1 : isOut(M, me) ? 2 : 0; if (k !== myLook) { myLook = k; for (const a of arms) dress(a.h, a.a, k); }
+    for (const i of everyone) { const z = whereIs(i); crit[i].setLit(z === TAG && T.h === i); crit[i].setLook(z !== MON ? 0 : M.h === i ? 1 : isOut(M, i) ? 2 : 0, M.k, gone()); }
+    const k = zone !== MON ? 0 : M.h === me ? 1 : isOut(M, me) ? 2 : 0; const lk = k === 1 ? 10 + M.k * 2 + gone() : k; if (lk !== myLook) { myLook = lk; for (const a of arms) dress(a.h, a.a, k, M.k, gone()); }
     player.boost = BOOST * (k === 1 ? 1.1 : 1); player.top = TOP_SPEED * (k === 1 ? 1.12 : 1); for (const a of arms) a.g.visible = zone === TAG && T.h === me;
     if (zone !== MON || M.mode !== 'count' || M.h !== me) player.locked = false;
   }
   function useMap() { // the chosen map changed: move the creatures, the props and anyone who is here
     map = M.map; const n = Z[spot(MON)].nodes; for (let i = 13; i < 18; i++) { const c = crit[i], ok = [...n.keys()].filter(k => n[k].p.distanceTo(Z[spot(MON)].spawn) > 6); c.nodes = n; c.put(ok[rnd() * ok.length | 0]); c.netHop = -1; }
     if (zone === MON && inVR()) { sfx.door(); go(MON); tell(MAPS[map], 4); } else if (zone === MON) show(MON);
+  }
+  function power() { // someone's monster used its power: what it does to me, and how it looks and sounds
+    const at = posOf(M.h), mineNow = M.h === me; if (mineNow) buzz(.8, 200);
+    if (M.k === POUNCE) { sfx.growl(at); burst(at, 14, 5); if (mineNow) player.fling(fwd.clone().multiplyScalar(9.5).setY(Math.max(3.2, fwd.y * 9 + 2.5))); }
+    else if (M.k === GOO) { sfx.splat(at); burst(at, 14, 3); }
+    else if (M.k === VANISH) sfx.hush(at);
+    else if (M.k === QUAKE) { sfx.quake(at); burst(at, 50, 8); if (!mineNow && !isOut(M, me) && at.distanceTo(player.head) < SHAKE) { buzz(1, 500); player.fling(player.head.clone().sub(at).setY(0).normalize().multiplyScalar(2.5).setY(5.5)); } }
   }
   const played = {}, PRIZE = 100;
   function notice2() {
@@ -124,12 +133,13 @@ async function boot() {
     if (a.h !== T.h || a.mode !== T.mode) { dirty = true; if (zone === TAG && inVR()) {
       if (T.h >= 0 && T.h !== a.h) { sfx.tag(posOf(T.h)); burst(posOf(T.h), 18, 4); if (T.h === me || a.h === me) buzz(.9, 160); }
       if (a.mode !== T.mode) { if (T.mode === 'rest') { sfx.fizz(posOf(T.l)); burst(posOf(T.l), 60, 7); if (T.l === me) buzz(1, 500); } else if (T.mode === 'round') sfx.bell(posOf(T.h)); else if (T.mode === 'free' && a.mode === 'rest' && T.r) sfx.win(); } } }
-    if (b.h !== M.h || b.mode !== M.mode || b.out !== M.out || b.r !== M.r) { dirty = true; if (zone === MON && inVR()) {
+    if (b.h !== M.h || b.mode !== M.mode || b.out !== M.out || b.r !== M.r || b.k !== M.k || b.a > 0 !== M.a > 0) { dirty = true; if (zone === MON && inVR()) {
       if (M.mode === 'count' && (b.mode !== 'count' || b.r !== M.r)) { if (M.h === me) { go(MON, den0()); player.locked = true; buzz(1, 400); } else go(MON); sfx.bell(null); }
       if (M.mode === 'round' && b.mode === 'count') sfx.growl(posOf(M.h));
       if (M.mode === 'rest' && b.mode !== 'rest') { if (M.l === 2) sfx.growl(null); else sfx.win(); }
       for (const i of list(MON)) if (isOut(M, i) && !isOut(b, i)) { sfx.fizz(posOf(i)); burst(posOf(i), 40, 5); if (i === me || M.h === me) buzz(1, 350); } } }
     M.lamps.forEach((v, k) => { if (v >= 1 && b.lamps[k] < 1 && zone === MON && inVR()) { sfx.lamp(lanterns[k].m.position); burst(lanterns[k].m.position, 25, 4); } });
+    if (M.n > b.n && M.h >= 0 && zone === MON && inVR()) power();
     seen[TAG] = copy(T); seen[MON] = copy(M); if (dirty) looks();
   }
 
@@ -141,9 +151,9 @@ async function boot() {
     const g = zone === TAG ? T : M, w = Math.ceil(g.w), pts = `${g.s[me]} pts`;
     if (g.mode === 'free') { if (!g.r) return zone === TAG ? ['Ring the bell', 'to start'] : ['Mask or bell', 'to start']; const l = list(zone), m = Math.max(...l.map(i => g.s[i])), t = l.filter(i => g.s[i] === m); return [t.length > 1 ? 'Shared win' : t[0] === me ? 'You win!' : `${nm(t[0])} wins`, pts]; }
     if (zone === TAG) { if (g.mode === 'rest') return [g.l === me ? 'You fizzled' : `${g.l < 0 ? 'Nobody' : nm(g.l)} fizzled`, pts]; return [g.h === me ? (g.mode === 'count' ? 'You are lit!' : 'Slap someone!') : `${nm(g.h)} is lit`, g.mode === 'count' ? w + '…' : Math.ceil(g.f) + 's']; }
-    if (g.mode === 'count') return [g.h === me ? 'You: monster!' : `Hide! ${nm(g.h)}`, w + '…'];
+    if (g.mode === 'count') return [g.h === me ? `You: ${KINDS[g.k].name}` : `Hide: ${KINDS[g.k].name}`, w + '…'];
     if (g.mode === 'rest') return [['', 'All lanterns lit', 'Everyone caught', 'Morning came', 'Monster left'][g.l] ?? '', pts];
-    return [g.h === me ? 'Catch them all' : isOut(g, me) ? 'Caught! A ghost' : `${g.lamps.filter(v => v >= 1).length} of 5 lit`, Math.ceil(g.f) + 's'];
+    return [g.h === me ? (g.c > 0 ? `${KINDS[g.k].power} in ${Math.ceil(g.c)}` : `Trigger: ${KINDS[g.k].power}`) : isOut(g, me) ? 'Caught! A ghost' : `${g.lamps.filter(v => v >= 1).length} of 5 lit`, Math.ceil(g.f) + 's'];
   }
   let shownW = ''; const shownB = {};
   function draw() {
@@ -161,11 +171,11 @@ async function boot() {
   const nums = (a, n) => Array.isArray(a) && a.length === n && a.every(v => Number.isFinite(v) && Math.abs(v) < 1e6), int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const inside = (x, y, z) => Math.hypot(x - Z[zoneAt(x)].ox, z) < 40 && Math.abs(y) < 60;
   function hear(i, pose) { const f = friends[i]; if (!f) return; const ok = nums(pose, 21) && inside(pose[0], pose[1], pose[2]); const moved = ok && (!f.vr || zoneAt(pose[0]) !== zoneAt(f.pose[0])); f.vr = ok; if (ok) { f.pose = pose; if (moved) { f.snap = true; crit[i].pos.set(pose[0], pose[1] - .28, pose[2]); looks(); } } f.last = performance.now(); }
-  const goodGame = (g, z) => g && ['free', 'count', 'round', 'rest'].includes(g.mode) && nums(g.s, TOTAL) && nums(g.lamps, 5) && nums([g.f, g.w], 2) && int(g.h, -1, TOTAL - 1) && int(g.r, 0, 9) && int(g.out, 0, 2 ** TOTAL) && int(g.l, -1, TOTAL - 1) && int(g.map, 0, MAPS.length - 1);
+  const goodGame = (g, z) => g && ['free', 'count', 'round', 'rest'].includes(g.mode) && nums(g.s, TOTAL) && nums(g.lamps, 5) && nums([g.f, g.w], 2) && int(g.h, -1, TOTAL - 1) && int(g.r, 0, 9) && int(g.out, 0, 2 ** TOTAL) && int(g.l, -1, TOTAL - 1) && int(g.map, 0, MAPS.length - 1) && int(g.k, 0, KINDS.length - 1) && nums([g.a, g.c], 2) && int(g.n, 0, 1e6) && Array.isArray(g.goo) && g.goo.length < 4 && g.goo.every(q => nums(q, 4));
   function begin(from, z, mon) { if ((z !== TAG && z !== MON) || !present(from) || whereIs(from) !== z || games[z].g.mode !== 'free') return; z === TAG ? games[TAG].start() : games[MON].start(mon ? from : -1); }
   const pickMap = (from, m) => { if (int(m, 0, MAPS.length - 1) && present(from) && whereIs(from) === MON && M.mode === 'free') M.map = m; };
   // profiles: guests tell the host theirs, the host tells everyone
-  let whoDirty = false, whoWait = 0; const read = p => p && typeof p === 'object' ? { n: goodName(p.n), c: goodColour(p.c), w: goodWear(p.w) } : null;
+  let whoDirty = false, whoWait = 0; const read = p => p && typeof p === 'object' ? { n: goodName(p.n), c: goodColour(p.c), w: goodWear(p.w), m: goodKind(p.m) } : null;
   function dressAll() { for (const i of people) if (i !== me) { crit[i].recolour(col(i)); crit[i].wear(who[i]?.w); } draw(); }
   function rearm() { for (const a of arms) { scene.remove(a.h, a.a); a.h.geometry.dispose(); a.a.geometry.dispose(); } arms = makeArms(); arms[0].h.add(wrist.m); myLook = 0; looks(); }
   function myself(n, c, w = mine.w) { const dyed = c !== mine.c; mine.n = n; mine.c = c; mine.w = w; save(mine); if (dyed) rearm(); if (guest()) net.cast({ t: 'me', ...mine }); else whoDirty = true; pageMe(); draw(); }
@@ -175,6 +185,7 @@ async function boot() {
     if (net.role === 'host') {
       if (d.t === 'pose') hear(from, d.p);
       else if (d.t === 'me') { who[from] = read(d); whoDirty = true; dressAll(); }
+      else if (d.t === 'power') { if (present(from) && whereIs(from) === MON) games[MON].power(from); }
       else if (d.t === 'map') pickMap(from, d.m);
       else if (d.t === 'start') begin(from, d.z, !!d.mon);
       else if (d.t === 'hit' && int(d.i, 0, TOTAL - 1) && present(from)) games[whereIs(from)]?.hit(from, d.i);
@@ -192,7 +203,7 @@ async function boot() {
     if (net.role === 'host' && (whoWait -= dt) <= 0 && whoDirty) { whoDirty = false; whoWait = .5; net.cast({ t: 'who', w: people.map(i => i === me ? mine : who[i]) }); }
     if (!net.role || (sendWait -= dt) > 0) return; sendWait = .06; const pose = inVR() ? poseOut() : 0;
     if (guest()) net.cast({ t: 'pose', p: pose });
-    else { const r = g => ({ ...g, f: +g.f.toFixed(2), w: +g.w.toFixed(2), lamps: g.lamps.map(v => +v.toFixed(3)) }); net.cast({ t: 'state', g: [r(T), r(M)], p: people.map(i => i === me ? pose : friends[i]?.vr ? friends[i].pose : 0), b: everyone.slice(PEOPLE).map(i => folk(home(i)).length ? crit[i].pack() : 0) }); }
+    else { const r = g => ({ ...g, a: +g.a.toFixed(2), c: +g.c.toFixed(2), goo: g.goo.map(q => q.map(v => +v.toFixed(2))), f: +g.f.toFixed(2), w: +g.w.toFixed(2), lamps: g.lamps.map(v => +v.toFixed(3)) }); net.cast({ t: 'state', g: [r(T), r(M)], p: people.map(i => i === me ? pose : friends[i]?.vr ? friends[i].pose : 0), b: everyone.slice(PEOPLE).map(i => folk(home(i)).length ? crit[i].pack() : 0) }); }
   }
   function roster(ids) { for (const i of people) { const on = !!ids[i] && i !== me; if (on && !friends[i]) friends[i] = { vr: false, pose: null, last: 0 }; else if (!on) { friends[i] = null; if (!guest()) who[i] = null; } } whoDirty = true; dressAll(); roomText(); }
   function takePlace(i) { // our colour follows our place in the room; games start afresh
@@ -283,7 +294,19 @@ async function boot() {
   }
   function pressChart(k) { sfx.tick(true); buzz(.4, 30); const m = +k[1]; if (M.mode !== 'free') tell('Finish this game', 3); else if (guest()) net.cast({ t: 'map', m }); else pickMap(me, m); }
 
-  const PADS = [{ z: HUB, at: BOOTH, keys, press, draw: drawPad, last: '' }, { z: HUB, at: DRESS, keys: dkeys, press: pressVanity, draw: drawVanity, last: '' }, { z: HUB, at: SHOP, keys: skeys, press: pressShop, draw: drawShop, last: '' }, { z: MON, at: MAPPAD, keys: mkeys, press: pressChart, draw: drawChart, last: '' }];
+  // the monster board
+  const den = face(sign(1.9, 1.7, 1026), MON, KINDPAD.x - 400, .95, KINDPAD.z, KINDPAD.yaw), kkeys = KINDS.map((_, i) => ({ k: 'k' + i, u: 0, y: 1.22 - i * .32, w: 1.78, r: .145 })), figures = [];
+  KINDS.forEach((K, i) => { const g = beastGeo(i); g.computeBoundingBox(); const c = g.boundingBox.getCenter(V()), d = g.boundingBox.getSize(V()), m = new THREE.Mesh(g, skin), p = new THREE.Group(), s = Math.sin(KINDPAD.yaw), o = Math.cos(KINDPAD.yaw); m.position.copy(c).negate(); p.add(m); p.scale.setScalar(.27 / Math.max(d.x, d.y)); p.position.set(KINDPAD.x - .7 * o + .22 * s, kkeys[i].y, KINDPAD.z + .7 * s + .22 * o); stage.add(p); figures.push(p); });
+  let shownK = '';
+  function drawKinds(last) {
+    const key = [mine.m, last].join(); if (key === shownK) return; shownK = key; const { x, c, tex } = den, S = 540; x.fillStyle = '#2a1840'; x.fillRect(0, 0, c.width, c.height); x.textAlign = 'center'; x.fillStyle = '#f0e4ff'; x.font = `900 88px ${F}`; x.fillText('Your monster', 513, 104); x.font = `700 36px ${F}`; x.fillText('Used whenever it is your turn. Trigger: power.', 513, 176, 960); x.textAlign = 'left';
+    KINDS.forEach((K, i) => { const y = (1.8 - kkeys[i].y) * S, on = i === mine.m; x.fillStyle = on ? '#6a4aa8' : '#432a66'; x.beginPath(); x.roundRect(32, y - 77, 962, 154, 26); x.fill(); if (on) { x.lineWidth = 11; x.strokeStyle = '#ffc64a'; x.stroke(); } x.fillStyle = '#fff'; x.font = `800 52px ${F}`; x.fillText(`${K.name}: ${K.power}`, 236, y - 8, 730); x.fillStyle = '#d8c8f8'; x.font = `700 36px ${F}`; x.fillText(K.about, 236, y + 46, 730); }); tex.needsUpdate = true;
+  }
+  function pressKind(k) { sfx.growl(null); buzz(.4, 30); mine.m = +k[1]; myself(mine.n, mine.c); }
+
+  const goop = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(PUDDLE, 24, 8).scale(1, .05, 1), new THREE.MeshLambertMaterial({ color: 0x9ae03a, emissive: 0x2a4a08, transparent: true, opacity: .85 })); scene.add(m); return m; });
+
+  const PADS = [{ z: MON, at: KINDPAD, keys: kkeys, press: pressKind, draw: drawKinds, last: '' }, { z: HUB, at: BOOTH, keys, press, draw: drawPad, last: '' }, { z: HUB, at: DRESS, keys: dkeys, press: pressVanity, draw: drawVanity, last: '' }, { z: HUB, at: SHOP, keys: skeys, press: pressShop, draw: drawShop, last: '' }, { z: MON, at: MAPPAD, keys: mkeys, press: pressChart, draw: drawChart, last: '' }];
   function usePad({ at, keys, press }, lastKey) { // one press each time a hand arrives at a key
     let now = ''; const c = Math.cos(at.yaw), s = Math.sin(at.yaw), ax = at.x + (zone === MON ? map * 200 : 0);
     for (const h of player.hands) if (h.live) { const a = h.pos.x - ax, b = h.pos.z - at.z, out = a * s + b * c, u = a * c - b * s; if (out > 0 && out < .21) for (const q of keys) if (Math.abs(u - q.u) < q.w / 2 && Math.abs(h.pos.y - q.y) < (q.r || .085)) now = q.k; }
@@ -341,10 +364,11 @@ async function boot() {
       const gp = sources[s]?.gamepad; if (!gp) continue;
       const ax = gp.axes[2] ?? gp.axes[0] ?? 0; if (Math.abs(ax) < .4) armed[s] = true; else if (armed[s] && Math.abs(ax) > .7) { armed[s] = false; player.turn(-Math.sign(ax) * Math.PI / 6); }
       const click = (k, f) => { const b = !!gp.buttons[k]?.pressed; if (b && !down[s][k]) f(); down[s][k] = b; };
-      click(0, () => pointMute(g.userData.ray)); click(3, () => { if (net.role) { net.allQuiet = !net.allQuiet; tell(net.allQuiet ? 'Everyone muted' : 'Everyone unmuted', 3); } }); click(4, () => comfort = !comfort); click(5, toggleMute);
+      click(0, () => { if (zone === MON && M.h === me && M.mode === 'round') { if (M.c <= 0) guest() ? net.cast({ t: 'power' }) : games[MON].power(me); } else pointMute(g.userData.ray); }); click(3, () => { if (net.role) { net.allQuiet = !net.allQuiet; tell(net.allQuiet ? 'Everyone muted' : 'Everyone unmuted', 3); } }); click(4, () => comfort = !comfort); click(5, toggleMute);
     }
     quat.set(o.x, o.y, o.z, o.w); yawOnly.setFromQuaternion(quat, 'YXZ'); yawOnly.y += rig.rotation.y;
     if (!player.placed) go(HUB);
+    player.drag = zone === MON && M.mode === 'round' && M.h !== me && !isOut(M, me) && inGoo(M, player.head) ? .35 : 1;
     player.update(dt); rig.updateMatrix(); quat.set(o.x, o.y, o.z, o.w).premultiply(rig.quaternion); fwd.set(0, 0, -1).applyQuaternion(quat); yawOnly.setFromQuaternion(quat, 'YXZ');
     for (const g of grips) { const s = g.userData.side; if (s < 0) continue; const A = arms[s], h = player.hands[s]; A.h.position.copy(h.pos); A.h.quaternion.copy(rig.quaternion).multiply(g.quaternion); shoulder.set(A.s * .19, -.24, .06).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yawOnly.y).add(player.head); stretch(A.a, shoulder, h.pos); }
     listen(player.head, fwd);
@@ -361,7 +385,7 @@ async function boot() {
     const G = games[zone];
     if (G && G.g.mode === 'round') {
       if (G.g.h === me && hitWait <= 0) for (const i of list(zone)) if (i !== me && !(zone === MON && isOut(M, i)) && near(posOf(i), zone === MON ? .62 : .52)) { hitWait = .25; guest() ? net.cast({ t: 'hit', i }) : G.hit(me, i); break; }
-      if (zone === MON && M.h !== me && M.h >= 0 && !isOut(M, me)) { const d = posOf(M.h).distanceTo(player.head); heart -= dt; if (d < 13 && heart <= 0) { heart = .45 + d * .07; sfx.heart(.6 * (1 - d / 14)); } }
+      if (zone === MON && M.h !== me && M.h >= 0 && !isOut(M, me)) { const d = posOf(M.h).distanceTo(player.head); heart -= dt; if (d < 13 && heart <= 0 && !gone()) { heart = .45 + d * .07; sfx.heart(.6 * (1 - d / 14)); } }
     }
   }
 
@@ -378,7 +402,7 @@ async function boot() {
 
     crit.forEach((b, i) => {
       if (i === me) { b.root.visible = false; return; }
-      if (!isBot(i)) { const f = friends[i], here = !!f?.vr && whereIs(i) === zone; b.root.visible = here; if (!f) return; if (f.vr) { b.follow(dt, f.pose, f.snap); f.snap = false; b.setTag(nm(i) + (net.isQuiet(i) ? ' (muted)' : '')); } b.bubble.visible = net.place(i, f.vr && vr ? b.pos : player.head, !(f.vr && vr) || here); return; }
+      if (!isBot(i)) { const f = friends[i], here = !!f?.vr && whereIs(i) === zone; b.root.visible = here; if (!f) return; if (f.vr) { b.follow(dt, f.pose, f.snap); f.snap = false; b.setTag(M.h === i && gone() ? '' : nm(i) + (net.isQuiet(i) ? ' (muted)' : '')); } b.bubble.visible = net.place(i, f.vr && vr ? b.pos : player.head, !(f.vr && vr) || here); return; }
       const z = home(i), G = games[z], on = !G || list(z).includes(i) || !folk(z).length; b.root.visible = z === zone && on && !(z === MON && isOut(M, i)); if (z !== zone && (guest() || !folk(z).length)) return;
       const goal = G ? G.goal(i) : {}, was = b.t; b.update(dt, goal || {}, guest() || !goal, c => vr && z === zone && sfx.land(c.pos)); if (vr && z === zone && was === 1 && b.t < 1) sfx.hop(b.pos);
     });
@@ -386,6 +410,7 @@ async function boot() {
     if (zone === HUB) { fire.scale.setScalar(1.5 + Math.sin(time * .013) * .2 + Math.sin(time * .031) * .12); if (Math.random() < dt * 8) burst(fire.position, 1, 2); }
     if (zone === HUB) { for (const c of [double, model]) c.update(dt, {}, true, () => {}); shown3.forEach((p, i) => p.rotation.y = Math.PI + Math.sin(time * .0012 + i) * .45); if (!vr) { drawShop(''); drawVanity(''); drawPad(''); } }
     lanterns.forEach(({ m, g }, k) => { const v = M.lamps[k]; m.material.color.setHex(v >= 1 ? 0xfff2b0 : 0x5a86c8).lerp(heatC, v >= 1 ? 0 : v); m.rotation.y = time * .001; g.visible = v > 0; g.scale.setScalar(.3 + v * 2.6); });
+    goop.forEach((m, i) => { const q = zone === MON && M.goo[i]; m.visible = !!q; if (q) { m.position.set(q[0], q[1] + .02, q[2]); m.scale.setScalar(Math.min(1, q[3] * 1.5)); } }); if (zone === MON) figures.forEach((p, i) => p.rotation.y = KINDPAD.yaw + Math.PI + Math.sin(time * .0012 + i) * .5);
     mask.visible = M.mode === 'free'; mask.position.y = MASK.y + Math.sin(time * .002) * .04; veils.forEach((v, i) => v.material.opacity = .55 + .15 * Math.sin(time * .002 + i));
     for (let i = 0; i < N; i++) if (life[i] > 0) { life[i] -= dt; sv[i].y -= 4 * dt; sp[i * 3] += sv[i].x * dt; sp[i * 3 + 1] = life[i] > 0 ? sp[i * 3 + 1] + sv[i].y * dt : -99; sp[i * 3 + 2] += sv[i].z * dt; } sg.attributes.position.needsUpdate = true;
     sync(dt); for (const b of bells) if (b) { b.userData.swing *= Math.exp(-2 * dt); b.rotation.z = Math.sin(time * .02) * b.userData.swing * .5; }
@@ -419,6 +444,6 @@ async function boot() {
     btns.forEach(b => b.disabled = false);
   }
   $('enter').onclick = () => enter(false); $('solo').onclick = () => enter(true);
-  if (location.hash === '#debug') window.fusetail = { keys, BOOTH, T, M, games, player, crit, friends, net, renderer, go, begin, list, folk, me: () => me, zone: () => zone, Z, LANTERNS: Z[MON].lanterns, MASK, nm, col, mine, dkeys, mkeys, skeys, SHOP, purse, DRESS, MAPPAD, map: () => map, arms: () => arms };
+  if (location.hash === '#debug') window.fusetail = { keys, BOOTH, T, M, games, player, crit, friends, net, renderer, go, begin, list, folk, me: () => me, zone: () => zone, Z, LANTERNS: Z[MON].lanterns, MASK, nm, col, mine, dkeys, mkeys, skeys, kkeys, KINDPAD, SHOP, purse, DRESS, MAPPAD, map: () => map, arms: () => arms };
 }
 size(); setTimeout(boot, 30);

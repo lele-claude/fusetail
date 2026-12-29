@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { paint, orb, wearGeo, NOTHING } from './cosmetics.js';
+import { KINDS, beastGeo } from './monsters.js';
 import { arc, clear, field, nearest, rnd, BODY } from './world.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -16,19 +17,8 @@ export function makeHand(hex, side) {
 export function makeArm(hex) { return new THREE.Mesh(paint(new THREE.CylinderGeometry(.035, .055, 1, 8, 1).rotateX(Math.PI / 2), hex), skin); }
 export function stretch(arm, a, b) { arm.position.lerpVectors(a, b, .5); arm.up.set(0, 1, .01); arm.lookAt(b); arm.scale.set(1, 1, Math.max(.01, a.distanceTo(b))); }
 
-const darkMat = new THREE.MeshLambertMaterial({ color: 0x4a2a66 }), ghostMat = new THREE.MeshLambertMaterial({ color: 0xa8d8ff, transparent: true, opacity: .35, depthWrite: false });
-export function dress(hand, arm, k) { hand.material = arm.material = k === 1 ? darkMat : k === 2 ? ghostMat : skin; hand.scale.setScalar(k === 1 ? 1.55 : 1); }
-let beast; // the Grumblemaw: a shaggy heap, mostly mouth
-function beastGeo() {
-  if (beast) return beast; const fur = 0x4a2a66, g = [paint(orb(.62, 0, .12, .05, 1, 1.02, .9), fur), paint(orb(.42, 0, -.02, -.3, 1.05, .62, .7), 0x1c0a20), paint(orb(.24, 0, -.16, -.45, 1.1, .35, .8), 0xff4f6e)];
-  const cone = (r, h, m, hex) => g.push(paint(new THREE.ConeGeometry(r, h, 6).applyMatrix4(m), hex)), up = V(0, 1, 0), qn = new THREE.Quaternion(), one = V(1, 1, 1), d = V();
-  for (let i = 0; i < 80; i++) { const y = 1 - 2 * (i + .5) / 80, a = i * 2.4, r = Math.sqrt(1 - y * y); d.set(Math.cos(a) * r, y, Math.sin(a) * r); if (d.z < -.5 && y < .5) continue; const p = V(d.x * .6, .12 + d.y * .6, .05 + d.z * .53); d.y -= .7; qn.setFromUnitVectors(up, d.normalize()); cone(.09, .26, new THREE.Matrix4().compose(p, qn, one), i % 3 ? fur : 0x6a3f8c); }
-  for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) { qn.setFromEuler(new THREE.Euler(s > 0 ? Math.PI : 0, 0, 0)); cone(.045, .15, new THREE.Matrix4().compose(V(i * .105, s * (.2 - i * i * .012) - .02, -.6 + i * i * .012), qn, one), 0xfff0d0); }
-  for (const [x, y, r] of [[-.2, .46, .1], [.02, .56, .125], [.24, .44, .085]]) { g.push(paint(orb(r, x, y, -.4), 0xd8ff5a), paint(orb(r * .45, x, y, -.4 - r * .8, .5, 1.3, .6), 0x1c0a20)); }
-  for (const s of [-1, 1]) { const c = new THREE.CatmullRomCurve3([V(s * .25, .6, 0), V(s * .5, .82, .05), V(s * .5, 1.12, 0), V(s * .3, 1.22, -.06)]); g.push(paint(new THREE.TubeGeometry(c, 10, .045, 6), 0xe8d2a8)); g.push(paint(orb(.17, s * .3, -.42, -.15, 1, .5, 1.4), 0x6a3f8c)); }
-  return beast = mergeGeometries(g);
-}
-
+const hideMat = KINDS.map(k => new THREE.MeshLambertMaterial({ color: k.hide })), fadeMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .1, depthWrite: false }), ghostMat = new THREE.MeshLambertMaterial({ color: 0xa8d8ff, transparent: true, opacity: .35, depthWrite: false });
+export function dress(hand, arm, k, kind = 0, faded = false) { hand.material = arm.material = k === 1 ? (faded ? fadeMat : hideMat[kind]) : k === 2 ? ghostMat : skin; hand.scale.setScalar(k === 1 ? 1.55 : 1); }
 const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,240,190,1)'); g.addColorStop(.3, 'rgba(255,150,60,.55)'); g.addColorStop(1, 'rgba(255,90,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 export const makeGlow = () => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
 
@@ -68,10 +58,11 @@ export class Critter {
     this.hopId = 0; scene.add(this.root);
   }
   /** 0 ordinary, 1 the monster, 2 a caught ghost */
-  setLook(k) {
-    if (k === this.look) return; this.look = k; if (k === 1 && !this.beast) { this.beast = new THREE.Mesh(beastGeo(), skin); this.root.add(this.beast); }
+  setLook(k, kind = 0, faded = false) {
+    const key = k === 1 ? 10 + kind * 2 + faded : k; if (key === this.lookKey) return; this.lookKey = key; this.look = k;
+    if (k === 1) { if (!this.beast) { this.beast = new THREE.Mesh(beastGeo(kind), skin); this.root.add(this.beast); } this.beast.geometry = beastGeo(kind); this.beast.material = faded ? fadeMat : skin; }
     this.body.visible = k !== 1; if (this.beast) this.beast.visible = k === 1; this.body.material = k === 2 ? ghostMat : skin; this.bulb.visible = k === 0; this.worn?.forEach(m => m && (m.visible = !k));
-    for (const h of this.hands) dress(h.h, h.a, k);
+    for (const h of this.hands) dress(h.h, h.a, k, kind, faded);
   }
   setTag(text) {
     if (text === this.tagText) return; this.tagText = text; if (!text) { if (this.tag) this.tag.visible = false; return; }
@@ -89,7 +80,7 @@ export class Critter {
     }
     const n = nodes[this.at]; let best = n.out[0], score = 1e9;
     if (goal.chase) {
-      if (this.pos.distanceTo(goal.chase) < 4 && goal.chase.y > BODY * .6 && clear(this.pos, goal.chase)) { this.hop(goal.chase, -1, 6.2); return; }
+      if (this.pos.distanceTo(goal.chase) < 4 && goal.chase.y > BODY * .6 && clear(this.pos, goal.chase)) { this.hop(goal.chase, -1, 6.2 * (goal.pace || 1)); return; }
       const f = field(nodes, nearest(nodes, goal.chase), 'rev');
       for (const k of n.out) { const s = f[k] * 3 + nodes[k].p.distanceTo(goal.chase) * .3 + rnd(); if (s < score) { score = s; best = k; } }
     } else if (goal.flee && this.pos.distanceTo(goal.flee) < (goal.near ?? 11)) {
@@ -100,7 +91,7 @@ export class Critter {
       const f = field(nodes, nearest(nodes, goal.seek), 'rev');
       for (const k of n.out) { const s = f[k] * 3 + nodes[k].p.distanceTo(goal.seek) * .4 + rnd(); if (s < score) { score = s; best = k; } }
     } else best = n.out[rnd() * n.out.length | 0];
-    this.hop(nodes[best].p, best, goal.chase ? 6.2 : goal.flee ? 5.6 : 4.2);
+    this.hop(nodes[best].p, best, (goal.chase ? 6.2 : goal.flee ? 5.6 : 4.2) * (goal.pace || 1));
   }
   /** A friend's body: pose is head x y z, head turn (4), then x y z and turn for each hand. */
   follow(dt, a, snap) {
@@ -120,7 +111,7 @@ export class Critter {
     if (this.t < 1) {
       this.t = Math.min(1, this.t + dt / this.dur); arc(this.from, this.to, this.t, this.pos);
       const a = Math.atan2(this.from.x - this.to.x, this.from.z - this.to.z); let d = (a - this.yaw) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; this.yaw += d * Math.min(1, dt * 12);
-      if (this.t === 1) { if (this.next >= 0) this.at = this.next; this.wait = this.lunge ? .1 : goal.chase ? .12 + (goal.rest || 0) + rnd() * .3 : goal.flee ? .25 + rnd() * .6 : .8 + rnd() * 2.2; onLand(this); }
+      if (this.t === 1) { if (this.next >= 0) this.at = this.next; this.wait = this.lunge ? .1 : goal.chase ? .12 + (goal.rest || 0) + rnd() * .3 : goal.flee ? .25 + (goal.rest || 0) + rnd() * .6 : .8 + rnd() * 2.2; onLand(this); }
     } else if (!frozen && (this.wait -= dt) <= 0) this.think(goal);
     const air = this.t < 1, u = this.t, breathe = Math.sin(this.age * 4) * .02;
     this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;

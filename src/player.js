@@ -12,7 +12,7 @@ export class Player {
   constructor(rig) {
     this.rig = rig; this.vel = V(); this.head = V(); this.headLocal = V().set(0, 1.5, 0); this.hist = []; this.held = false; this.clock = 0; this.since = 0; this.carry = V(); this.free = 0;
     this.hands = [0, 1].map(() => ({ local: V(), target: V(), pos: V(), push: V(), on: false, n: V(), was: V(), move: V(), live: false, speed: 0 }));
-    this.onTouch = () => {}; this.placed = false; this.home = V(); this.boost = BOOST; this.top = TOP_SPEED; this.locked = false;
+    this.onTouch = () => {}; this.placed = false; this.home = V(); this.boost = BOOST; this.top = TOP_SPEED; this.locked = false; this.drag = 1;
   }
   world(l, out) { return out.copy(l).applyAxisAngle(UP, this.rig.rotation.y).add(this.rig.position); }
   /** Put the head at the start point, whatever the player's real height or place in the room. */
@@ -20,6 +20,8 @@ export class Player {
     this.rig.position.set(0, 0, 0); this.world(this.headLocal, this.head);
     this.rig.position.copy(this.home).sub(this.head); this.vel.set(0, 0, 0); this.letGo(); this.placed = true;
   }
+  /** Thrown through the air, whatever the hands are holding. */
+  fling(v) { this.letGo(); this.vel.copy(v); for (const h of this.hands) h.loose = this.clock + .3; }
   letGo() { this.held = false; for (const h of this.hands) h.was.copy(h.local).applyAxisAngle(UP, this.rig.rotation.y); this.hist.length = 0; for (const h of this.hands) { h.on = false; this.aim(h); h.pos.copy(h.target); } this.world(this.headLocal, this.head); }
   aim(h) { this.world(h.local, h.target); this.world(this.headLocal, t1); t2.subVectors(h.target, t1).clampLength(0, REACH); h.target.addVectors(t1, t2); }
   turn(a) {
@@ -77,10 +79,10 @@ export class Player {
   }
   launch() {
     const s = best.length(); this.vel.copy(best); this.hist.length = 0; if (s < .6) return;
-    this.vel.multiplyScalar(this.boost); if (this.vel.y > 0) this.vel.y *= 1 - .4 * Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 5); // running strides stay low
+    this.vel.multiplyScalar(this.boost * this.drag); if (this.vel.y > 0) this.vel.y *= 1 - .4 * Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 5); // running strides stay low
     // a quick push while already moving adds to the speed instead of replacing it
     if (this.clock - this.since < .4 && this.vel.x * this.carry.x + this.vel.z * this.carry.z > 0) this.vel.addScaledVector(this.carry, CARRY);
-    this.vel.clampLength(0, this.top); this.vel.y = Math.min(this.vel.y, TOP_RISE * this.top / TOP_SPEED);
+    this.vel.clampLength(0, this.top * this.drag); this.vel.y = Math.min(this.vel.y, TOP_RISE * this.top / TOP_SPEED);
   }
   update(dt) {
     if (this.locked) { this.vel.set(0, 0, 0); for (const h of this.hands) { h.on = false; this.aim(h); h.pos.copy(h.target); } this.held = false; this.world(this.headLocal, this.head); return; }
