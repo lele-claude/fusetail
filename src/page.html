@@ -14,6 +14,8 @@ button:focus-visible{outline:4px solid #fff4e0;outline-offset:3px}
 [hidden]{display:none!important}
 main{max-height:100%;overflow:auto}
 #solo{background:#fff4e0;color:#2a1c4d}.row{display:flex;flex-wrap:wrap;gap:10px}
+#you{margin:0 0 18px;align-items:center}#you input{text-transform:none;width:170px}#nickmsg{flex-basis:100%;font-size:15px;margin:0}
+#dots{display:grid;grid-template-columns:repeat(6,34px);gap:6px}#dots button{min-height:34px;width:34px;padding:0;border-radius:50%;border:3px solid transparent}#dots button[aria-checked=true]{border-color:#fff4e0;box-shadow:0 0 0 3px #2a1c4d inset}
 form{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 input{font:inherit;font-weight:800;font-size:20px;width:150px;min-height:56px;padding:0 18px;border:0;border-radius:28px;background:#fff4e0;color:#2a1c4d;text-transform:uppercase}
 input::placeholder{color:#75688f;text-transform:none;font-weight:400}
@@ -23,6 +25,7 @@ input:focus-visible{outline:4px solid #ff6b4a}
 </style></head><body>
 <main><h1>Fusetail</h1>
 <p>No legs, no walking. Swing your arms to leap and climb, meet people in the hub, then play Fuse Tag or Be the Monster.</p>
+<form id="you" hidden><label for="nick">Your name and colour</label><input id="nick" placeholder="Nickname" autocomplete="off" spellcheck="false" maxlength="10"><div id="dots" role="radiogroup" aria-label="Your colour"></div><p id="nickmsg" role="status">Pick a nickname, not your real name.</p></form>
 <div class="row"><button id="enter" hidden>Enter VR</button><button id="solo" hidden>Play alone</button></div><p id="note" role="status">Growing the mushrooms…</p>
 <form id="room" hidden><label for="code">Private room, just for friends</label><button type="button" id="make">Make private room</button><input id="code" placeholder="Room code" autocomplete="off" spellcheck="false" maxlength="6"><button id="join">Join</button></form>
 <form id="inroom" hidden><button type="button" id="mute">Mute mic</button><button type="button" id="leave">Leave room</button></form><p id="talk" role="status"></p></main>

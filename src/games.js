@@ -1,17 +1,17 @@
 // The rules of both games. Only the room's host runs these; everyone else is sent the results.
-import { rnd, LANTERNS } from './world.js';
+import { rnd } from './world.js';
 
 export const PEOPLE = 8, TOTAL = 21;              // 0–7 players, 8–12 tag bots, 13–17 monster bots, 18–20 hub wanderers
 export const FUSE = 40, NIGHT = 90, TAG_ROUNDS = 5, MON_ROUNDS = 4;
 /** mode: free, count, round, rest. h: who is lit / the monster. l: who fizzled / how the night ended. */
-export const blank = () => ({ mode: 'free', h: -1, f: 0, w: 0, r: 0, l: -1, s: Array(TOTAL).fill(0), out: 0, lamps: [0, 0, 0, 0, 0] });
+export const blank = () => ({ mode: 'free', h: -1, f: 0, w: 0, r: 0, l: -1, s: Array(TOTAL).fill(0), out: 0, lamps: [0, 0, 0, 0, 0], map: 0 });
 export const isOut = (g, i) => !!(g.out >> i & 1);
 export const MONSTER_REST = .75; // seconds a computer monster catches its breath after each leap
 const any = a => a[rnd() * a.length | 0];
 
 class Game {
   constructor(env) { this.env = env; this.g = blank(); this.safe = -1; this.safeT = 0; this.had = new Set(); }
-  reset() { Object.assign(this.g, blank()); this.safe = -1; this.had.clear(); }
+  reset() { Object.assign(this.g, blank(), { map: this.g.map }); this.safe = -1; this.had.clear(); }
   /** env: list() of who is playing, isBot(i), pos(i), touch(i, point, reach), place(i, where) */
   step(dt) {
     const g = this.g, all = this.env.list(); this.safeT -= dt;
@@ -57,7 +57,7 @@ export class MonsterGame extends Game {
   }
   play(dt, all) {
     const g = this.g, e = this.env, left = all.filter(i => i !== g.h && !isOut(g, i)); g.f = Math.max(0, g.f - dt);
-    LANTERNS.forEach((p, k) => { if (g.lamps[k] < 1) for (const i of left) { if (e.isBot(i) ? e.pos(i).distanceTo(p) < 1.75 : e.touch(i, p, .5)) g.lamps[k] = Math.min(1, g.lamps[k] + dt / (e.isBot(i) ? 10 : 3.5)); } });
+    e.lanterns().forEach((p, k) => { if (g.lamps[k] < 1) for (const i of left) { if (e.isBot(i) ? e.pos(i).distanceTo(p) < 1.75 : e.touch(i, p, .5)) g.lamps[k] = Math.min(1, g.lamps[k] + dt / (e.isBot(i) ? 10 : 3.5)); } });
     if (e.isBot(g.h)) for (const i of left) if (e.pos(g.h).distanceTo(e.pos(i)) < .95) this.catch(i);
     if (!left.some(i => !isOut(g, i))) this.over(2, all); else if (g.lamps.every(v => v >= 1)) this.over(1, all); else if (g.f <= 0) this.over(3, all);
   }
@@ -67,6 +67,6 @@ export class MonsterGame extends Game {
     const g = this.g, e = this.env; if (g.mode !== 'round' && g.mode !== 'count') return {}; if (isOut(g, i)) return null;
     if (i === g.h) { if (g.mode === 'count') return null; let b = 1e9, p = null; for (const k of e.list()) if (k !== i && !isOut(g, k)) { const d = e.pos(k).distanceTo(e.pos(i)); if (d < b) { b = d; p = e.pos(k); } } return p ? { chase: p, rest: MONSTER_REST } : {}; }
     if (e.pos(i).distanceTo(e.pos(g.h)) < 6.5) return { flee: e.pos(g.h) };
-    const open = LANTERNS.filter((_, k) => g.lamps[k] < 1).sort((a, b) => a.distanceTo(e.pos(i)) - b.distanceTo(e.pos(i))); return open.length ? { seek: open[i % 2 % open.length] } : {};
+    const open = e.lanterns().filter((_, k) => g.lamps[k] < 1).sort((a, b) => a.distanceTo(e.pos(i)) - b.distanceTo(e.pos(i))); return open.length ? { seek: open[i % 2 % open.length] } : {};
   }
 }

@@ -35,10 +35,7 @@ export const makeGlow = () => new THREE.Sprite(new THREE.SpriteMaterial({ map: g
 
 const bubbleTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#fff4e0'; x.beginPath(); x.roundRect(8, 14, 112, 76, 34); x.fill(); x.beginPath(); x.moveTo(44, 84); x.lineTo(40, 118); x.lineTo(76, 86); x.fill(); x.fillStyle = '#3a1c4a'; for (const i of [38, 64, 90]) { x.beginPath(); x.arc(i, 52, 9, 0, 7); x.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
-export class Critter {
-  constructor(scene, hex, nodes, at) {
-    this.nodes = nodes; this.at = at; this.pos = nodes[at].p.clone(); this.from = this.pos.clone(); this.to = this.pos.clone();
-    this.t = 1; this.dur = 1; this.wait = rnd(); this.yaw = rnd() * 6; this.age = rnd() * 9; this.next = at; this.lunge = false;
+function furGeo(hex) {
     const cream = 0xffe8c8, dark = 0x2a1838, light = new THREE.Color(hex).lerp(new THREE.Color(0xffffff), .35).getHex();
     const tail = new THREE.CatmullRomCurve3([V(0, -.18, .28), V(0, -.1, .55), V(0, .25, .72), V(0, .6, .6), V(0, .72, .42)]);
     const g = [paint(orb(.36, 0, -.08, 0, 1, 1.05, .92), hex), paint(orb(.27, 0, -.13, -.13, .95, 1, .85), cream), paint(orb(.27, 0, .24, -.06, 1.12, .9, 1), hex),
@@ -48,7 +45,19 @@ export class Critter {
       g.push(paint(orb(.2, 0, .2, 0, .55, 1.25, .28).rotateZ(-s * .75).translate(s * .2, .35, 0), hex), paint(orb(.14, 0, .2, -.045, .5, 1.2, .2).rotateZ(-s * .75).translate(s * .2, .36, 0), light));
       g.push(paint(orb(.11, s * .19, -.42, -.12, 1, .6, 1.5), hex));
     }
-    this.root = new THREE.Group(); this.body = new THREE.Mesh(mergeGeometries(g), skin); this.root.add(this.body);
+    return mergeGeometries(g);
+}
+
+export class Critter {
+  recolour(hex) {
+    if (hex === this.hex) return; this.hex = hex; const swap = (m, g) => { m.geometry.dispose(); m.geometry = g; };
+    swap(this.body, furGeo(hex)); for (const h of this.hands) { swap(h.h, makeHand(hex, h.s).geometry); swap(h.a, makeArm(hex).geometry); }
+  }
+  constructor(scene, hex, nodes, at) {
+    this.hex = hex;
+    this.nodes = nodes; this.at = at; this.pos = nodes[at].p.clone(); this.from = this.pos.clone(); this.to = this.pos.clone();
+    this.t = 1; this.dur = 1; this.wait = rnd(); this.yaw = rnd() * 6; this.age = rnd() * 9; this.next = at; this.lunge = false;
+    this.root = new THREE.Group(); this.body = new THREE.Mesh(furGeo(hex), skin); this.root.add(this.body);
     this.bulb = new THREE.Mesh(new THREE.SphereGeometry(.085, 12, 8), new THREE.MeshBasicMaterial({ color: 0x7fd8d0 })); this.bulb.position.set(0, .72, .4); this.body.add(this.bulb);
     this.glow = makeGlow(); this.glow.scale.setScalar(1.5); this.glow.position.copy(this.bulb.position); this.glow.visible = false; this.body.add(this.glow);
     this.hands = [-1, 1].map(s => { const h = makeHand(hex, s), a = makeArm(hex); this.root.add(h, a); return { s, h, a, p: V(s * .5, -.45, -.2), sh: V(s * .28, .05, -.03) }; });

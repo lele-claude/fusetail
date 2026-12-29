@@ -11,9 +11,13 @@ A VR-only game for headset browsers. You have no legs: swing your arms to leap a
 ## Game modes
 
 - **Fuse Tag:** one tail is a burning fuse. Slap someone to pass it on before it burns out. Everyone who isn't holding it then scores. Five rounds.
-- **Be the Monster:** touch the mask to be the monster, or ring the bell to hide from one. The monster slaps players to catch them; the others hold a hand to the five lanterns to light them all, or last 90 seconds. Four rounds, and the monster changes each time.
+- **Be the Monster:** touch the mask to be the monster, or ring the bell to hide from one. The monster slaps players to catch them; the others hold a hand to the five lanterns to light them all, or last 90 seconds. Four rounds, and the monster changes each time. Choose between three maps on the board by the start: Lantern Hollow, Shiver Bay and The Big Attic.
 
 Computer-controlled creatures fill the empty places.
+
+## Your name and colour
+
+Set them on the start page, or at the purple booth in the hub, to your right when you arrive. They are saved in that browser. Names are up to 10 letters and numbers, and a filter blocks rude words in English (it won't catch everything).
 
 ## Controls
 
@@ -36,6 +40,6 @@ npm install
 npm run build
 ```
 
-`src/world.js` holds the three places, `src/games.js` the rules, `src/player.js` arm movement, `src/critter.js` the creatures, `src/net.js` rooms and voice, `src/main.js` everything that joins them up.
+`src/world.js` holds the hub and maps, `src/profile.js` names and colours, `src/games.js` the rules, `src/player.js` arm movement, `src/critter.js` the creatures, `src/net.js` rooms and voice, `src/main.js` everything that joins them up.
 
-Built with [three.js](https://threejs.org) and [PeerJS](https://peerjs.com) (both MIT).
+Built with [three.js](https://threejs.org), [PeerJS](https://peerjs.com) and [obscenity](https://github.com/jo3-l/obscenity) (all MIT).

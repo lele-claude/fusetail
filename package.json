@@ -1,1 +1,1 @@
-{"name":"fusetail","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"peerjs":"^1.5.4","three":"0.170.0"},"devDependencies":{"esbuild":"0.24.0","iwer":"^2.0.1"}}
+{"name":"fusetail","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"obscenity":"^0.4.6","peerjs":"^1.5.4","three":"0.170.0"},"devDependencies":{"esbuild":"0.24.0","iwer":"^2.0.1"}}

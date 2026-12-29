@@ -4,7 +4,7 @@ import { Peer } from 'peerjs';
 import { startSound, audio } from './sound.js';
 
 export const SLOTS = 8;
-const PREFIX = 'fusetail-v3-', LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const PREFIX = 'fusetail-v4-', LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export { LETTERS };
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => LETTERS[b % LETTERS.length]).join('');
 export const cleanCode = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
